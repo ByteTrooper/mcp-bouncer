@@ -85,6 +85,9 @@
   .cat { font-weight:700; margin:14px 0 2px; font-size:13px; } .score { font-size:22px; font-weight:700; }
   .step { padding:6px 0; border-bottom:1px dashed var(--line); } .step code { font-size:12px; }
 
+  .linkrow { padding:8px 0; border-bottom:1px dashed var(--line); } .linkrow:last-child { border-bottom:0; }
+  .linklabel { font-weight:650; font-size:13.5px; }
+  .linkrow a { font-size:13px; word-break:break-all; }
   .starters { margin-bottom: 14px; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .chip { background:#1f2937; color:#e5e7eb; border:1px solid #374151; border-radius:999px;
@@ -154,7 +157,7 @@ function renderPersonas() {
     el('div',{class:'persona'+(p.id===me.id?' on':''), onclick:()=>{ me=p; renderPersonas(); render(); }}, el('b',{},p.name), el('span',{},p.role.toUpperCase()+(p.team?' · '+p.team:'')))));
   $('#who').replaceChildren(el('b',{},me.name+' ('+me.role+')'), el('div',{class:'muted'},me.blurb));
 }
-const TABS = [['what','What this is'],['try','Try it'],['matrix','Who can do what'],['agent','Plant an attack'],['lab','Attack lab'],['audit','Audit log'],['demo','Watch the demo']];
+const TABS = [['what','What this is'],['try','Try it'],['matrix','Who can do what'],['agent','Plant an attack'],['lab','Attack lab'],['audit','Audit log'],['demo','Watch the demo'],['about','About me']];
 let HAS_VIDEO = false;
 function renderTabs() { $('#tabs').replaceChildren(...TABS.map(([id,label]) => el('button',{class:tab===id?'on':'', onclick:()=>{tab=id; renderTabs(); render();}}, label))); }
 
@@ -401,7 +404,35 @@ function renderWhat() {
       'Sixty-eight attacks, one click, all stopped or behaving as expected. Sixty-six tests.')));
 }
 
-function render() { return tab==='what' ? renderWhat() : tab==='try' ? renderTry() : tab==='matrix' ? renderMatrix() : tab==='agent' ? renderAgent() : tab==='lab' ? renderLab() : tab==='audit' ? renderAudit() : renderDemo(); }
+// ---------- About me ----------
+// Who built this, with the links that matter and nothing else.
+function renderAbout() {
+  const row = (label, url, note) => el('div',{class:'linkrow'},
+    el('div',{class:'linklabel'}, label),
+    el('a',{href:url, target:'_blank', rel:'noopener', style:'color:var(--acc)'}, url),
+    note ? el('div',{class:'muted'}, note) : '');
+  const box = (...kids) => el('div',{}, ...kids);
+  $('#left').replaceChildren(
+    el('div',{class:'card'},
+      el('h2',{},'About me'),
+      el('p',{style:'font-size:16.5px;line-height:1.5;margin:0 0 12px'},
+        'I am Harshith C, a voice AI engineer in Bengaluru. I build voice agents end to end: the pipeline, the models in it, and the plumbing that makes a call feel like a conversation.'),
+      el('p',{class:'muted', style:'margin:0 0 4px'},
+        'This page is the bouncer I built for the MCP hackathon. Everything below is mine.'),
+      el('div',{class:'cat'},'Work'),
+      row('Portfolio','https://bytetrooper.github.io/portfolio/','The short version of everything I have built.'),
+      row('Voice pipeline, in 3D','https://bytetrooper.github.io/voice-pipeline-3d/','An experiment you can interrupt: talk over the bot and watch the pipeline react.'),
+      row('Voice AI Village','https://bytetrooper.github.io/voice-ai-village/','A small world of voice agents.'),
+      el('div',{class:'cat'},'Code and writing'),
+      row('GitHub','https://github.com/ByteTrooper','Source for this gateway and the rest of it.'),
+      row('dev.to','https://dev.to/bytetrooper','Notes on voice agents and what breaks in production.'),
+      row('Medium','https://medium.com/@harshith130602','Longer write-ups.'),
+      el('div',{class:'cat'},'Elsewhere'),
+      row('Instagram','https://www.instagram.com/harshith_1306_/','')),
+  );
+}
+
+function render() { return tab==='about' ? renderAbout() : tab==='what' ? renderWhat() : tab==='try' ? renderTry() : tab==='matrix' ? renderMatrix() : tab==='agent' ? renderAgent() : tab==='lab' ? renderLab() : tab==='audit' ? renderAudit() : renderDemo(); }
 (async () => {
   // The video is optional: only show the player when this deployment actually has one.
   const head = await fetch('/demo.mp4', {method:'HEAD'}).catch(() => null);
