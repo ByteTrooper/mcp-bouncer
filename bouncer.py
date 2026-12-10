@@ -669,8 +669,9 @@ async def call_tool(server: str, tool: str, arguments: dict, ctx: Context) -> di
 async def explain_call(server: str, tool: str, arguments: dict, ctx: Context) -> dict:
     """Ask what the gateway would do with a call, without doing it.
 
-    It runs the same decide_policy and apply_taint path as call_tool, so the
-    answer cannot drift from the real one. Nothing executes and nothing is held.
+    It runs the same checks call_tool runs, in the same order: the argument
+    schema, the session cap, then decide_policy and apply_taint, so the answer
+    cannot drift from the real one. Nothing executes and nothing is held.
     """
     arguments = arguments or {}
     upstreams: dict[str, ClientSession] = ctx.request_context.lifespan_context["upstreams"]
@@ -678,6 +679,20 @@ async def explain_call(server: str, tool: str, arguments: dict, ctx: Context) ->
         return {"server": server, "tool": tool, "decision": "block",
                 "rule": "unknown-server", "reason": "no such upstream server",
                 "would": "be blocked"}
+
+    # The same two checks call_tool runs before policy, so a prediction cannot
+    # say "blocked by policy" for a call that would really be refused for its
+    # arguments, or for a tool whose definition changed since it was pinned.
+    bad_rule, bad_reason = await vet_tool(upstreams, server, tool, arguments)
+    if bad_rule:
+        return {"server": server, "tool": tool, "decision": "block", "rule": bad_rule,
+                "reason": bad_reason, "would": "be blocked", "executed": False,
+                "tainted": STATE["tainted"], "tainted_by": taint_origin()}
+    capped = session_cap_problem()
+    if capped:
+        return {"server": server, "tool": tool, "decision": "block", "rule": "session-cap",
+                "reason": capped, "would": "be blocked", "executed": False,
+                "tainted": STATE["tainted"], "tainted_by": taint_origin()}
 
     verdict, rule_id, reason = decide_policy(server, tool, arguments)
     rule = next((r for r in STATE["policy"]["rules"] if r["id"] == rule_id), None)
