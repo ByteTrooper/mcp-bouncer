@@ -3,6 +3,7 @@
 #
 #   bash run.sh            the demo, and you approve or deny each held call
 #   bash run.sh --auto     the demo with no prompts
+#   bash run.sh --ui       the company scenario: web UI and API on http://127.0.0.1:8080
 #   bash run.sh --test     the test suite
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -22,6 +23,7 @@ if [ ! -x .venv/bin/python ] || ! ./.venv/bin/python -c 'import mcp' >/dev/null 
 fi
 
 case "${1:-}" in
-  --test) exec ./.venv/bin/python -m pytest -q test_bouncer.py ;;
+  --test) exec ./.venv/bin/python -m pytest -q test_bouncer.py test_company.py ;;
+  --ui)   exec ./.venv/bin/python api.py ;;
   *)      exec ./.venv/bin/python agent.py "$@" ;;
 esac

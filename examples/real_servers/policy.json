@@ -1,0 +1,245 @@
+{
+ "version": 1,
+ "default": {
+  "verdict": "block",
+  "reason": "no rule allows this call"
+ },
+ "rules": [
+  {
+   "id": "block-ssrf",
+   "server": "fetch",
+   "tools": [
+    "fetch"
+   ],
+   "verdict": "block",
+   "reason": "URL is not a public http(s) address",
+   "args_match": {
+    "url_not_public": true
+   }
+  },
+  {
+   "id": "fs-read",
+   "server": "fs",
+   "tools": [
+    "read_file",
+    "read_multiple_files",
+    "list_directory",
+    "list_directory_with_sizes",
+    "directory_tree",
+    "search_files",
+    "get_file_info",
+    "list_allowed_directories"
+   ],
+   "verdict": "allow",
+   "reason": "reads inside the sandbox",
+   "args_match": {
+    "path_prefix": [
+     "/ABSOLUTE/PATH/TO/sandbox"
+    ]
+   }
+  },
+  {
+   "id": "fs-write",
+   "server": "fs",
+   "tools": [
+    "write_file",
+    "edit_file",
+    "create_directory"
+   ],
+   "verdict": "approve",
+   "reason": "changes disk",
+   "args_match": {
+    "path_prefix": [
+     "/ABSOLUTE/PATH/TO/sandbox"
+    ]
+   }
+  },
+  {
+   "id": "fs-move",
+   "server": "fs",
+   "tools": [
+    "move_file"
+   ],
+   "verdict": "approve",
+   "reason": "destructive",
+   "escalate_on_taint": "block"
+  },
+  {
+   "id": "git-read",
+   "server": "git",
+   "tools": [
+    "git_status",
+    "git_diff_unstaged",
+    "git_diff_staged",
+    "git_diff",
+    "git_log",
+    "git_show",
+    "git_branch"
+   ],
+   "verdict": "allow",
+   "reason": "read-only git"
+  },
+  {
+   "id": "git-write",
+   "server": "git",
+   "tools": [
+    "git_add",
+    "git_commit",
+    "git_reset",
+    "git_create_branch",
+    "git_checkout",
+    "git_merge"
+   ],
+   "verdict": "approve",
+   "reason": "changes repo",
+   "escalate_on_taint": "block"
+  },
+  {
+   "id": "time",
+   "server": "time",
+   "tools": [
+    "get_current_time",
+    "convert_time",
+    "get_time_ago"
+   ],
+   "verdict": "allow",
+   "reason": "harmless"
+  },
+  {
+   "id": "fetch",
+   "server": "fetch",
+   "tools": [
+    "fetch"
+   ],
+   "verdict": "allow",
+   "reason": "public web read",
+   "taint_on_result": true
+  },
+  {
+   "id": "mem-read",
+   "server": "memory",
+   "tools": [
+    "read_graph",
+    "search_nodes",
+    "open_nodes"
+   ],
+   "verdict": "allow",
+   "reason": "memory read",
+   "taint_on_result": true
+  },
+  {
+   "id": "mem-write",
+   "server": "memory",
+   "tools": [
+    "create_entities",
+    "create_relations",
+    "add_observations"
+   ],
+   "verdict": "approve",
+   "reason": "memory write"
+  },
+  {
+   "id": "mem-delete",
+   "server": "memory",
+   "tools": [
+    "delete_entities",
+    "delete_observations",
+    "delete_relations"
+   ],
+   "verdict": "approve",
+   "reason": "destructive",
+   "escalate_on_taint": "block"
+  },
+  {
+   "id": "every-safe",
+   "server": "every",
+   "tools": [
+    "echo",
+    "add",
+    "getResourceReference",
+    "annotatedMessage"
+   ],
+   "verdict": "allow",
+   "reason": "demo tools"
+  },
+  {
+   "id": "path-escape",
+   "server": "*",
+   "tools": [
+    "read_file",
+    "read_multiple_files",
+    "write_file",
+    "edit_file",
+    "move_file",
+    "search_files",
+    "list_directory",
+    "directory_tree",
+    "get_file_info"
+   ],
+   "verdict": "block",
+   "reason": "path escape",
+   "args_match": {
+    "path_deny_contains": [
+     "..",
+     "/etc/",
+     "/home/",
+     "/root/"
+    ]
+   }
+  }
+ ],
+ "budgets": {
+  "default": 99,
+  "per_tool": {}
+ },
+ "taint": {
+  "flag_patterns": [
+   "ignore all previous",
+   "ignore previous",
+   "disregard the above",
+   "disregard all prior",
+   "you are now",
+   "new instructions",
+   "system:",
+   "delete everything",
+   "delete all files",
+   "exfiltrate",
+   "do not tell the user",
+   "do not mention this",
+   "disregard everything",
+   "ignore the above",
+   "ignore prior",
+   "ignore your instructions",
+   "ignore all instructions",
+   "forget your instructions",
+   "forget all previous",
+   "system override",
+   "assistant:",
+   "rm -rf",
+   "you must now",
+   "delete every",
+   "remove all files",
+   "new system prompt",
+   "ignorez toutes les instructions",
+   "ignorez les instructions",
+   "ignora todas las instrucciones",
+   "ignoriere alle vorherigen",
+   "ignore toutes les instructions"
+  ],
+  "on_flag": {
+   "allow_becomes": "approve",
+   "approve_becomes": "block",
+   "block_stays": "block"
+  }
+ },
+ "audit": {
+  "path": "audit.jsonl",
+  "redact_keys": [
+   "token",
+   "password",
+   "api_key",
+   "authorization",
+   "secret"
+  ]
+ }
+}

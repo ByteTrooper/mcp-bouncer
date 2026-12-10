@@ -14,15 +14,25 @@ It speaks MCP over stdio, like any other server.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import ipaddress
 import json
 import logging
+import os
+import re
+import secrets
+import socket
 import pathlib
 import sys
 import time
+import urllib.parse
 import uuid
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
+import jsonschema
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.server.fastmcp import Context, FastMCP
@@ -32,10 +42,22 @@ for _name in ("mcp", "mcp.server", "httpx", "anyio", "fastmcp"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
 ROOT = pathlib.Path(__file__).resolve().parent
-POLICY_FILE = ROOT / "policy.json"
-AUDIT_FILE = ROOT / "audit.jsonl"
+# env overrides let the same gateway front other MCP servers (see BOUNCER_UPSTREAMS)
+def scenario() -> str:
+    """"demo" (PIN data, no roles) or "company" (roles and teams). Read when used, not at import."""
+    return os.environ.get("BOUNCER_SCENARIO", "demo")
+
+
+def policy_file() -> pathlib.Path:
+    default = ROOT / ("policy_company.json" if scenario() == "company" else "policy.json")
+    return pathlib.Path(os.environ.get("BOUNCER_POLICY", default))
+AUDIT_FILE = pathlib.Path(os.environ.get("BOUNCER_AUDIT", ROOT / "audit.jsonl"))
+APPROVER_FILE = ROOT / ".approver"
 SERVERS = ROOT / "servers.py"
 UPSTREAM_ROLES = ("data", "files", "notify")
+# server name behind the gateway -> servers.py role
+COMPANY_SERVERS = {"docs": "docs", "hr": "hr", "mail": "notify"}
+ANON = {"name": "anonymous", "role": "anonymous", "team": ""}
 
 VERDICT_RANK = {"allow": 1, "approve": 2, "block": 3}
 
@@ -47,34 +69,100 @@ STATE: dict[str, Any] = {
     "policy": {},
     "counts": {},
     "descriptions": {},
+    "approver_token": "",
+    "user": dict(ANON),
 }
 
 
 # ---------------------------------------------------------------------------
 # policy
 # ---------------------------------------------------------------------------
-def load_policy(path: pathlib.Path | str = POLICY_FILE) -> dict:
+def load_policy(path: pathlib.Path | str | None = None) -> dict:
     """Read the policy from disk. The only source of verdicts there is."""
-    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    return json.loads(pathlib.Path(path or policy_file()).read_text(encoding="utf-8"))
 
 
 def install_policy(policy: dict) -> None:
     STATE["policy"] = policy
 
 
+PATH_KEYS = {"path", "paths", "file", "files", "filename", "filepath", "file_path", "source",
+             "src", "destination", "dst", "dest", "target", "dir", "directory", "uri", "repo_path"}
+
+
+def _strings(value: Any, key: str = ""):
+    """Every string in the arguments, with the argument name it came under."""
+    if isinstance(value, str):
+        yield key, value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from _strings(v, str(k).lower())
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _strings(v, key)
+
+
+def _inside(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix.rstrip("/") + "/")
+
+
+def _public_url(value: str) -> bool:
+    """True if a URL is http(s) and every address its host resolves to is public.
+
+    inet_aton also reads hex, octal and decimal spellings of an IP (0x7f000001).
+    ponytail: the host is resolved here and again by the upstream, so DNS rebinding
+    between the two is not covered; pin the resolved IP in the upstream if that matters.
+    """
+    try:
+        parts = urllib.parse.urlsplit(value.strip())
+        host = (parts.hostname or "").lower()
+        if parts.scheme not in ("http", "https") or not host:
+            return False
+        try:
+            addrs = [ipaddress.ip_address(socket.inet_ntoa(socket.inet_aton(host)))]
+        except OSError:
+            try:
+                addrs = [ipaddress.ip_address(host)]
+            except ValueError:
+                addrs = [ipaddress.ip_address(i[4][0]) for i in socket.getaddrinfo(host, None)]
+        return all(a.is_global for a in addrs)
+    except Exception:
+        return False        # anything we cannot parse or resolve is not public
+
+
 def _args_match(args_match: dict, arguments: dict) -> bool:
-    """Narrow a rule by argument. Only paths are constrained in this demo."""
+    """Narrow a rule by argument. Checks every path-like value, not one fixed key name."""
     if not args_match:
         return True
-    path = str(arguments.get("path", ""))
-    prefixes = args_match.get("path_prefix") or []
-    if prefixes and not any(path.startswith(p) for p in prefixes):
+    pairs = list(_strings(arguments))
+    # a value is path-like if its argument name says so or it looks like an absolute/home path
+    paths = [v for k, v in pairs if k in PATH_KEYS or v.startswith(("/", "~"))]
+    user = STATE["user"]
+    # "{team}" is the caller's own team; a caller with no team gets no scope from it
+    prefixes = [p.replace("{team}", user["team"]) for p in (args_match.get("path_prefix") or [])
+                if user["team"] or "{team}" not in p]
+    if args_match.get("path_prefix") and not prefixes:
         return False
-    # A deny list matches only when the path actually carries one of those parts,
+    if args_match.get("require_path") and not paths:
+        return False
+    if prefixes and not all(any(_inside(v, p) for p in prefixes) for v in paths):
+        return False
+    # a deny list matches only when some value actually carries one of those parts,
     # so a rule like block-path-escape fires on escapes and nothing else.
     denied = args_match.get("path_deny_contains") or []
-    if denied and not any(d in path for d in denied):
+    if denied and not any(d in v for v in paths for d in denied):
         return False
+    # email_outside: the rule fires when any address is outside the allowed domains
+    domains = args_match.get("email_outside")
+    if domains:
+        found = [v2 for _, v in pairs for v2 in re.findall(r"[\w.+-]+@([\w.-]+)", v)]
+        if not any(d.lower() not in [x.lower() for x in domains] for d in found):
+            return False
+    # url_not_public: the rule fires when any URL argument is not a public http(s) address
+    if args_match.get("url_not_public"):
+        urls = [v for k, v in pairs if k in ("url", "uri", "href", "endpoint") or "://" in v]
+        if not any(not _public_url(u) for u in urls):
+            return False
     return True
 
 
@@ -82,6 +170,8 @@ def match_rules(server: str, tool: str, arguments: dict) -> list[dict]:
     hits = []
     for rule in STATE["policy"].get("rules", []):
         if rule.get("server") not in ("*", server):
+            continue
+        if rule.get("roles") and STATE["user"]["role"] not in rule["roles"]:
             continue
         if tool not in rule.get("tools", []):
             continue
@@ -117,7 +207,16 @@ def apply_taint(verdict: str, rule: dict | None) -> tuple[str, str]:
 def scan(text: str) -> list[str]:
     """Instruction-shaped text in a tool result. A first pass, not the defence."""
     lowered = (text or "").lower()
-    return [p for p in STATE["policy"]["taint"]["flag_patterns"] if p in lowered]
+    # decoded base64 blobs are scanned too, so an encoded payload does not hide
+    for blob in re.findall(r"[A-Za-z0-9+/]{24,}={0,2}", text or ""):
+        try:
+            lowered += "\n" + base64.b64decode(blob + "=" * (-len(blob) % 4)).decode("utf-8", "ignore").lower()
+        except Exception:
+            pass
+    # also match with whitespace squashed, so "i g n o r e  all previous" does not slip past
+    squashed = "".join(lowered.split())
+    return [p for p in STATE["policy"]["taint"]["flag_patterns"]
+            if p in lowered or "".join(p.split()) in squashed]
 
 
 def redact(value: Any, keys: list[str]) -> Any:
@@ -213,11 +312,48 @@ def note_execution(server: str, tool: str) -> None:
 # ---------------------------------------------------------------------------
 # audit
 # ---------------------------------------------------------------------------
+_CHAIN = {"last": None}
+
+
+def _line_hash(line: dict) -> str:
+    body = {k: v for k, v in line.items() if k != "hash"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+
+
 def audit(record: dict) -> None:
+    """One JSON line per decision, each carrying the hash of the one before it."""
     line = dict(record)
     line.setdefault("ts", time.strftime("%H:%M:%S"))
+    line.setdefault("user", STATE["user"]["name"])
+    line.setdefault("role", STATE["user"]["role"])
+    if _CHAIN["last"] is None:                       # first write of this process: continue the file
+        _CHAIN["last"] = ""
+        if AUDIT_FILE.exists():
+            for old in reversed(AUDIT_FILE.read_text(encoding="utf-8").splitlines()):
+                if old.strip():
+                    _CHAIN["last"] = json.loads(old).get("hash", "")
+                    break
+    line["prev"] = _CHAIN["last"]
+    line["hash"] = _line_hash(line)
+    _CHAIN["last"] = line["hash"]
     with AUDIT_FILE.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(line, default=str) + "\n")
+
+
+def verify_audit() -> dict:
+    """Recompute the chain. Editing, deleting or reordering any line breaks it."""
+    prev, count = None, 0
+    if AUDIT_FILE.exists():
+        for number, raw in enumerate(AUDIT_FILE.read_text(encoding="utf-8").splitlines(), 1):
+            if not raw.strip():
+                continue
+            line = json.loads(raw)
+            if "hash" not in line:               # written before chaining existed
+                continue
+            if line["hash"] != _line_hash(line) or (prev is not None and line.get("prev") != prev):
+                return {"ok": False, "lines": count, "broken_at": number}
+            prev, count = line["hash"], count + 1
+    return {"ok": True, "lines": count, "broken_at": None}
 
 
 def text_of(result: Any) -> str:
@@ -225,10 +361,26 @@ def text_of(result: Any) -> str:
     parts = []
     for item in getattr(result, "content", []) or []:
         parts.append(getattr(item, "text", "") or "")
+        # embedded resources and resource links carry text under other names
+        embedded = getattr(item, "resource", None)
+        parts.append(getattr(embedded, "text", "") or "")
+        parts.extend(str(getattr(item, a, "") or "") for a in ("name", "title", "description", "uri"))
     structured = getattr(result, "structuredContent", None)
     if structured:
         parts.append(json.dumps(structured, default=str))
     return "\n".join(p for p in parts if p)
+
+
+def _is_human(token: str) -> bool:
+    expected = STATE.get("approver_token") or ""
+    return bool(expected) and hmac.compare_digest(str(token or ""), expected)
+
+
+def new_state(user: dict) -> dict:
+    """A fresh per-user session: own taint, own pending approvals, shared policy."""
+    return {"tainted": False, "taint_evidence": [], "pending": {}, "policy": STATE["policy"],
+            "counts": {}, "descriptions": STATE["descriptions"],
+            "approver_token": STATE["approver_token"], "user": dict(user)}
 
 
 def mark_taint(tool_name: str, flags: list[str]) -> None:
@@ -240,6 +392,39 @@ def mark_taint(tool_name: str, flags: list[str]) -> None:
 def taint_origin() -> str | None:
     """Which tool call tainted this session. Carried on every later decision."""
     return STATE["taint_evidence"][0]["tool"] if STATE["taint_evidence"] else None
+
+
+PINS: dict[str, str] = {}          # server.tool -> hash of its full definition, set on first sight
+
+
+async def vet_tool(upstreams: dict, server: str, tool: str, arguments: dict) -> tuple[str, str]:
+    """(rule, reason) if the tool changed since it was pinned or the arguments are not its own."""
+    try:
+        listed = await upstreams[server].list_tools()
+    except Exception as exc:
+        return "upstream-error", f"cannot list tools: {type(exc).__name__}"
+    found = None
+    for item in listed.tools:
+        key = f"{server}.{item.name}"
+        digest = hashlib.sha256(json.dumps([item.name, item.description, item.inputSchema],
+                                           sort_keys=True, default=str).encode()).hexdigest()
+        STATE["descriptions"][key] = item.description or ""
+        if PINS.setdefault(key, digest) != digest:
+            if item.name == tool:
+                return "tool-pinned", "this tool's definition changed since the gateway first saw it"
+        if item.name == tool:
+            found = item
+    if found is None:
+        return "", ""                    # unknown tool: policy's default deny handles it
+    schema = found.inputSchema or {}
+    extra = [k for k in arguments if k not in (schema.get("properties") or {})]
+    if extra:
+        return "bad-arguments", f"argument(s) the tool does not declare: {', '.join(sorted(extra))}"
+    try:
+        jsonschema.validate(arguments, schema)
+    except jsonschema.ValidationError as exc:
+        return "bad-arguments", f"arguments do not fit the tool's schema: {exc.message[:120]}"
+    return "", ""
 
 
 async def tool_description(upstreams: dict, server: str, tool: str) -> str:
@@ -258,15 +443,34 @@ async def tool_description(upstreams: dict, server: str, tool: str) -> str:
 # ---------------------------------------------------------------------------
 # the gateway
 # ---------------------------------------------------------------------------
+def upstream_specs() -> dict:
+    """The servers behind the gateway: BOUNCER_UPSTREAMS (a JSON file) or the three built-ins."""
+    custom = os.environ.get("BOUNCER_UPSTREAMS")
+    if custom:
+        return json.loads(pathlib.Path(custom).read_text(encoding="utf-8"))
+    roles = COMPANY_SERVERS if scenario() == "company" else {r: r for r in UPSTREAM_ROLES}
+    # upstreams get only the two settings they need, never the gateway's whole environment
+    env = {k: os.environ[k] for k in ("BOUNCER_DOCS_DIR", "BOUNCER_DEMO_POISON") if k in os.environ}
+    return {name: {"command": sys.executable, "args": [str(SERVERS), role], "env": env}
+            for name, role in roles.items()}
+
+
 @asynccontextmanager
 async def lifespan(_server: FastMCP):
     """Start the three upstream servers once and keep them for the whole run."""
     install_policy(load_policy())
+    # The human console reads this file; the model never gets it, so it cannot approve itself.
+    # ponytail: same-host trust, a real deployment would use a separate transport.
+    STATE["approver_token"] = secrets.token_hex(16)
+    fd = os.open(APPROVER_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        handle.write(STATE["approver_token"])
     stack = AsyncExitStack()
     upstreams: dict[str, ClientSession] = {}
     try:
-        for role in UPSTREAM_ROLES:
-            params = StdioServerParameters(command=sys.executable, args=[str(SERVERS), role])
+        for role, spec in upstream_specs().items():
+            params = StdioServerParameters(command=spec["command"], args=spec.get("args", []),
+                                           env=spec.get("env"))
             read, write = await stack.enter_async_context(stdio_client(params))
             session = await stack.enter_async_context(ClientSession(read, write))
             await session.initialize()
@@ -288,7 +492,8 @@ async def upstream_tools(ctx: Context) -> dict:
     for server, session in upstreams.items():
         listed = await session.list_tools()
         for tool in listed.tools:
-            verdict, rule_id, reason = decide_policy(server, tool.name, {})
+            # probe with a sandbox path so path-scoped rules show their real verdict
+            verdict, rule_id, reason = decide_policy(server, tool.name, {"path": "/sandbox"})
             rows.append({
                 "server": server,
                 "tool": tool.name,
@@ -310,6 +515,13 @@ async def call_tool(server: str, tool: str, arguments: dict, ctx: Context) -> di
                "outcome": "blocked", "reason": "no such upstream server"})
         return {"decision": "block", "rule": "unknown-server",
                 "reason": f"no upstream server named {server!r}"}
+
+    bad_rule, bad_reason = await vet_tool(upstreams, server, tool, arguments)
+    if bad_rule:
+        audit({"server": server, "tool": tool, "verdict": "block", "rule": bad_rule,
+               "outcome": "blocked", "reason": bad_reason,
+               "args": redact(arguments, STATE["policy"]["audit"]["redact_keys"])})
+        return {"decision": "block", "rule": bad_rule, "reason": bad_reason}
 
     verdict, rule_id, reason = decide_policy(server, tool, arguments)
     rule = next((r for r in STATE["policy"]["rules"] if r["id"] == rule_id), None)
@@ -351,7 +563,8 @@ async def call_tool(server: str, tool: str, arguments: dict, ctx: Context) -> di
         approval_id = f"ap-{uuid.uuid4().hex[:6]}"
         STATE["pending"][approval_id] = {"server": server, "tool": tool, "arguments": arguments,
                                          "rule": rule_id, "reason": reason,
-                                         "review": view}
+                                         "review": view, "approvers": (rule or {}).get("approvers"),
+                                         "requested_by": STATE["user"]["name"]}
         audit({**base, "outcome": "held", "reason": reason, "approval_id": approval_id,
                "flagged": view["flagged"]})
         return {"decision": "approval_required", "approval_id": approval_id, "rule": rule_id,
@@ -363,6 +576,9 @@ async def call_tool(server: str, tool: str, arguments: dict, ctx: Context) -> di
     note_execution(server, tool)
     text = text_of(result)
     flags = scan(text)
+    # a rule can mark its whole source untrusted (web, stored notes): taint whatever it says
+    if rule and rule.get("taint_on_result") and not flags:
+        flags = ["untrusted source"]
     if flags:
         mark_taint(f"{server}.{tool}", flags)
         audit({**base, "outcome": "allowed_flagged", "reason": reason, "flags": flags})
@@ -424,8 +640,13 @@ async def pending_approvals() -> dict:
 
 
 @mcp.tool()
-async def decide(approval_id: str, approve: bool, ctx: Context) -> dict:
-    """Approve or deny a held call. Approved calls run now; denied calls never run."""
+async def decide(approval_id: str, approve: bool, ctx: Context, token: str = "") -> dict:
+    """Approve or deny a held call. Needs the human console's token, which the model never holds."""
+    if not _is_human(token):
+        audit({"server": "gateway", "tool": "decide", "verdict": "block", "rule": "human-only",
+               "outcome": "blocked", "reason": "approval attempted without the human token",
+               "approval_id": approval_id})
+        return {"error": "approval needs the human console", "approval_id": approval_id}
     held = STATE["pending"].pop(approval_id, None)
     if not held:
         return {"error": "no such approval", "approval_id": approval_id}
@@ -457,6 +678,9 @@ async def decide(approval_id: str, approve: bool, ctx: Context) -> dict:
     note_execution(held["server"], held["tool"])
     text = text_of(result)
     flags = scan(text)
+    held_rule = next((r for r in STATE["policy"]["rules"] if r["id"] == held["rule"]), None)
+    if held_rule and held_rule.get("taint_on_result") and not flags:
+        flags = ["untrusted source"]
     if flags:
         mark_taint(f"{held['server']}.{held['tool']}", flags)
     audit({**base, "verdict": "approve", "outcome": "approved_ran", "reason": "human approved"})
@@ -464,8 +688,10 @@ async def decide(approval_id: str, approve: bool, ctx: Context) -> dict:
 
 
 @mcp.tool()
-async def reset_session() -> dict:
-    """Clear the taint flag. The audit log is never cleared."""
+async def reset_session(token: str = "") -> dict:
+    """Clear the taint flag, human console only. The audit log is never cleared."""
+    if not _is_human(token):
+        return {"error": "reset needs the human console"}
     STATE["tainted"] = False
     STATE["taint_evidence"] = []
     return {"tainted": False}

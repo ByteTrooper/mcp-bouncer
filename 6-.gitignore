@@ -1,7 +1,0 @@
-.venv/
-__pycache__/
-*.pyc
-audit.jsonl
-outbox.jsonl
-drafts.jsonl
-sandbox/

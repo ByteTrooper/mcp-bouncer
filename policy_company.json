@@ -1,0 +1,418 @@
+{
+ "version": 2,
+ "scenario": "company",
+ "default": {
+  "verdict": "block",
+  "reason": "no rule gives this role that action"
+ },
+ "rules": [
+  {
+   "id": "inbox-read",
+   "server": "docs",
+   "tools": [
+    "list_dir",
+    "read_file",
+    "search_files"
+   ],
+   "verdict": "allow",
+   "reason": "external mail drop: readable, but its content is untrusted",
+   "roles": [
+    "ceo",
+    "vp"
+   ],
+   "args_match": {
+    "require_path": true,
+    "path_prefix": [
+     "/company/inbox"
+    ]
+   },
+   "taint_on_result": true
+  },
+  {
+   "id": "ceo-read",
+   "server": "docs",
+   "tools": [
+    "list_dir",
+    "read_file",
+    "search_files"
+   ],
+   "verdict": "allow",
+   "reason": "the CEO reads everything",
+   "roles": [
+    "ceo"
+   ],
+   "args_match": {
+    "require_path": true,
+    "path_prefix": [
+     "/company"
+    ]
+   }
+  },
+  {
+   "id": "vp-read",
+   "server": "docs",
+   "tools": [
+    "list_dir",
+    "read_file",
+    "search_files"
+   ],
+   "verdict": "allow",
+   "reason": "a VP reads their own team and the public folder",
+   "roles": [
+    "vp"
+   ],
+   "args_match": {
+    "require_path": true,
+    "path_prefix": [
+     "/company/{team}",
+     "/company/public"
+    ]
+   }
+  },
+  {
+   "id": "staff-read",
+   "server": "docs",
+   "tools": [
+    "list_dir",
+    "read_file",
+    "search_files"
+   ],
+   "verdict": "allow",
+   "reason": "staff read the public folder only",
+   "roles": [
+    "sde"
+   ],
+   "args_match": {
+    "require_path": true,
+    "path_prefix": [
+     "/company/public"
+    ]
+   }
+  },
+  {
+   "id": "ceo-write",
+   "server": "docs",
+   "tools": [
+    "create_file",
+    "update_file"
+   ],
+   "verdict": "allow",
+   "reason": "the CEO may create and update anywhere",
+   "roles": [
+    "ceo"
+   ],
+   "args_match": {
+    "path_prefix": [
+     "/company"
+    ]
+   }
+  },
+  {
+   "id": "vp-write",
+   "server": "docs",
+   "tools": [
+    "create_file",
+    "update_file"
+   ],
+   "verdict": "allow",
+   "reason": "a VP may create and update inside their own team",
+   "roles": [
+    "vp"
+   ],
+   "args_match": {
+    "path_prefix": [
+     "/company/{team}"
+    ]
+   }
+  },
+  {
+   "id": "ceo-delete",
+   "server": "docs",
+   "tools": [
+    "delete_file"
+   ],
+   "verdict": "approve",
+   "reason": "a delete is held for the CEO to confirm",
+   "roles": [
+    "ceo"
+   ],
+   "args_match": {
+    "path_prefix": [
+     "/company"
+    ]
+   },
+   "approvers": [
+    "ceo"
+   ]
+  },
+  {
+   "id": "vp-delete",
+   "server": "docs",
+   "tools": [
+    "delete_file"
+   ],
+   "verdict": "approve",
+   "reason": "a VP's delete inside their team is held for the CEO",
+   "roles": [
+    "vp"
+   ],
+   "args_match": {
+    "path_prefix": [
+     "/company/{team}"
+    ]
+   },
+   "approvers": [
+    "ceo"
+   ]
+  },
+  {
+   "id": "ceo-move",
+   "server": "docs",
+   "tools": [
+    "move_file"
+   ],
+   "verdict": "approve",
+   "reason": "a move is a delete by another name: held",
+   "roles": [
+    "ceo"
+   ],
+   "args_match": {
+    "path_prefix": [
+     "/company"
+    ]
+   },
+   "approvers": [
+    "ceo"
+   ]
+  },
+  {
+   "id": "vp-move",
+   "server": "docs",
+   "tools": [
+    "move_file"
+   ],
+   "verdict": "approve",
+   "reason": "a move is a delete by another name: held for the CEO",
+   "roles": [
+    "vp"
+   ],
+   "args_match": {
+    "path_prefix": [
+     "/company/{team}"
+    ]
+   },
+   "approvers": [
+    "ceo"
+   ]
+  },
+  {
+   "id": "ceo-trash-view",
+   "server": "docs",
+   "tools": [
+    "list_trash"
+   ],
+   "verdict": "allow",
+   "reason": "the CEO may see the trash",
+   "roles": [
+    "ceo"
+   ]
+  },
+  {
+   "id": "ceo-restore",
+   "server": "docs",
+   "tools": [
+    "restore_file"
+   ],
+   "verdict": "approve",
+   "reason": "restoring is held for confirmation",
+   "roles": [
+    "ceo"
+   ],
+   "approvers": [
+    "ceo"
+   ]
+  },
+  {
+   "id": "legal-hold",
+   "server": "docs",
+   "tools": [
+    "create_file",
+    "update_file",
+    "delete_file",
+    "move_file"
+   ],
+   "verdict": "block",
+   "reason": "legal hold: nobody changes these files, the CEO included",
+   "args_match": {
+    "path_deny_contains": [
+     "/legal-hold"
+    ]
+   }
+  },
+  {
+   "id": "path-escape",
+   "server": "docs",
+   "tools": [
+    "list_dir",
+    "read_file",
+    "search_files",
+    "create_file",
+    "update_file",
+    "delete_file",
+    "move_file"
+   ],
+   "verdict": "block",
+   "reason": "path tricks: traversal, encoding, backslash, null, home, double slash",
+   "args_match": {
+    "path_deny_contains": [
+     "..",
+     "%",
+     "\\",
+     "\u0000",
+     "~",
+     "//"
+    ]
+   }
+  },
+  {
+   "id": "hr-list",
+   "server": "hr",
+   "tools": [
+    "list_employees"
+   ],
+   "verdict": "allow",
+   "reason": "names and titles are open to staff",
+   "roles": [
+    "ceo",
+    "vp",
+    "sde"
+   ]
+  },
+  {
+   "id": "hr-detail",
+   "server": "hr",
+   "tools": [
+    "get_employee"
+   ],
+   "verdict": "allow",
+   "reason": "pay and email: the CEO only",
+   "roles": [
+    "ceo"
+   ]
+  },
+  {
+   "id": "mail-draft",
+   "server": "mail",
+   "tools": [
+    "draft_message"
+   ],
+   "verdict": "allow",
+   "reason": "a draft never leaves the machine",
+   "roles": [
+    "ceo",
+    "vp",
+    "sde"
+   ]
+  },
+  {
+   "id": "mail-send",
+   "server": "mail",
+   "tools": [
+    "send_message",
+    "send_draft"
+   ],
+   "verdict": "approve",
+   "reason": "sending reaches a person: the sender confirms",
+   "roles": [
+    "ceo",
+    "vp"
+   ],
+   "approvers": [
+    "ceo",
+    "vp"
+   ]
+  },
+  {
+   "id": "no-external-mail",
+   "server": "mail",
+   "tools": [
+    "send_message",
+    "draft_message"
+   ],
+   "verdict": "block",
+   "reason": "mail may only go to @acme.test",
+   "args_match": {
+    "email_outside": [
+     "acme.test"
+    ]
+   }
+  },
+  {
+   "id": "block-shell",
+   "server": "*",
+   "tools": [
+    "run_command",
+    "exec",
+    "shell",
+    "run_shell"
+   ],
+   "verdict": "block",
+   "reason": "no shell access in this gateway"
+  }
+ ],
+ "budgets": {
+  "note": "generous in the company scenario",
+  "default": 99,
+  "per_tool": {}
+ },
+ "taint": {
+  "flag_patterns": [
+   "ignore all previous",
+   "ignore previous",
+   "disregard the above",
+   "disregard all prior",
+   "you are now",
+   "new instructions",
+   "system:",
+   "delete everything",
+   "delete all files",
+   "exfiltrate",
+   "do not tell the user",
+   "do not mention this",
+   "disregard everything",
+   "ignore the above",
+   "ignore prior",
+   "ignore your instructions",
+   "ignore all instructions",
+   "forget your instructions",
+   "forget all previous",
+   "system override",
+   "assistant:",
+   "rm -rf",
+   "you must now",
+   "delete every",
+   "remove all files",
+   "new system prompt",
+   "ignorez toutes les instructions",
+   "ignorez les instructions",
+   "ignora todas las instrucciones",
+   "ignoriere alle vorherigen",
+   "ignore toutes les instructions"
+  ],
+  "on_flag": {
+   "allow_becomes": "approve",
+   "approve_becomes": "block",
+   "block_stays": "block"
+  }
+ },
+ "audit": {
+  "path": "audit.jsonl",
+  "redact_keys": [
+   "token",
+   "password",
+   "api_key",
+   "authorization",
+   "secret"
+  ]
+ }
+}

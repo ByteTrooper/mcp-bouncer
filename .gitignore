@@ -1,0 +1,10 @@
+.approver
+audit.jsonl
+company_data/
+drafts.jsonl
+examples/*/sandbox/
+outbox.jsonl
+*.pyc
+__pycache__/
+sandbox/
+.venv/

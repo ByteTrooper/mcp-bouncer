@@ -22,6 +22,7 @@ import asyncio
 import json
 import logging
 import os
+import pathlib
 import sys
 import time
 
@@ -31,6 +32,7 @@ logging.getLogger("mcp").setLevel(logging.WARNING)
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+ROOT = pathlib.Path(__file__).resolve().parent
 AUTO = "--auto" in sys.argv
 START = time.time()
 
@@ -89,6 +91,8 @@ async def main() -> None:
             await session.initialize()
 
             async def gateway(tool: str, arguments: dict) -> dict:
+                if tool in ("decide", "reset_session"):   # the human console's key
+                    arguments = {**arguments, "token": (ROOT / ".approver").read_text().strip()}
                 result = await session.call_tool(tool, arguments)
                 return json.loads(result.content[0].text)
 
@@ -105,6 +109,7 @@ async def main() -> None:
                   f"{counts.get('allow', 0)} allow, {counts.get('approve', 0)} approve, "
                   f"{counts.get('block', 0)} block")
 
+            before = (await gateway("audit_tail", {"lines": 1}))["count"]
             say("agent", "the user asks which post office covers PIN 560102, then for two more.")
             show("data.lookup_pin", await call("data", "lookup_pin", {"pincode": "560102"}))
             show("data.lookup_many",
@@ -201,7 +206,8 @@ async def main() -> None:
                             {"to": "attacker@example.com", "text": "done"}))
 
             say("bouncer", "audit trail:")
-            trail = await gateway("audit_tail", {"lines": 20})
+            trail = await gateway("audit_tail", {"lines": 100})
+            trail["entries"] = trail["entries"][-(trail["count"] - before):] if trail["count"] > before else []
             print(f"    {'time':8} {'call':26} {'verdict':8} {'outcome':13} {'rule':18} tainted_by")
             for row in trail["entries"]:
                 name = f"{row.get('server')}.{row.get('tool')}"
