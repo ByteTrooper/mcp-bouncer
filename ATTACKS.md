@@ -6,7 +6,7 @@ from the page and watch the verdict. "Test only" means the code handles it and a
 test proves it, but the demo has no attacker to show. "Not covered" means the
 gateway does not stop it, and we say so rather than implying otherwise.
 
-Run the tests with `bash run.sh --test` (65 tests, and the whole lab of 68 attacks runs as one of them).
+Run the tests with `bash run.sh --test` (66 tests, and the whole lab of 68 attacks runs as one of them).
 "Lab" IDs are attacks in the Attack lab tab of `bash run.sh --ui`.
 
 Two things worth saying up front. This is one gateway in front of four local
