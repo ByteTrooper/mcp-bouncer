@@ -186,6 +186,17 @@ def test_bouncer_decide_refuses_the_requester_too():
     bouncer.STATE["pending"].clear()
 
 
+def test_planting_a_file_needs_the_console_key(client):
+    """Planting writes into the company store, so it is a console action like the rest."""
+    c = client
+    api.fresh_sessions()
+    body = {"name": "planted-by-stranger.txt", "content": "hello"}
+    assert c.post("/api/plant", json=body).status_code == 403
+    assert not (api.DOCS / "inbox" / "planted-by-stranger.txt").exists()
+    ok = c.post("/api/plant", json=body, headers={"X-Console": api.CONSOLE})
+    assert ok.status_code == 200 and ok.json()["planted"].endswith("planted-by-stranger.txt")
+
+
 def test_a_call_past_the_per_tool_budget_is_held_again(client):
     """The policy buys four employee-directory reads for this task; the fifth needs a human."""
     c = client
