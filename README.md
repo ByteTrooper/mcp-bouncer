@@ -36,6 +36,11 @@ asking.
 
 ## Try it
 
+**Live demo:** <https://mcp-bouncer.onrender.com/?key=judge-7d41c2b39e5f>. Same console as below, running on a
+free host with the fake company data. The key rides in the link because the page is the human console, so
+anyone holding the link can approve held calls: it is a demo, not a real deployment. The first load after a
+quiet spell can take a minute while the free instance wakes.
+
 ```
 bash run.sh --ui          # then open the URL it prints, which carries the console key
 bash run.sh --test        # 66 tests, including the whole attack lab
