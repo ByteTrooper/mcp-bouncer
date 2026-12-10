@@ -87,7 +87,8 @@
   .cat { font-weight:700; margin:14px 0 2px; font-size:13px; } .score { font-size:22px; font-weight:700; }
   .step { padding:6px 0; border-bottom:1px dashed var(--line); } .step code { font-size:12px; }
 
-  .scrollx { overflow-x:auto; max-width:100%; -webkit-overflow-scrolling:touch; }
+  .scrollx { overflow-x:auto; max-width:100%; min-width:0; -webkit-overflow-scrolling:touch; }
+  main, main > *, #left, #left > .card { min-width:0; }
   .scrollx table { min-width:520px; }
   .linkrow { padding:8px 0; border-bottom:1px dashed var(--line); } .linkrow:last-child { border-bottom:0; }
   .linklabel { font-weight:650; font-size:13.5px; }
