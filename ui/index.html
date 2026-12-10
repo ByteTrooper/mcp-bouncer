@@ -186,6 +186,34 @@ const STARTERS = [
 ];
 
 async function refreshTree() { const r = await api('/api/tree'); if (r.status===200) tree = r.data; }
+// A raw call box, so a judge can send a call the picker does not offer.
+const RAW = {server: 'docs', tool: 'read_file',
+             args: '{\n  "path": "/company/public/handbook.md"\n}'};
+
+function showRawResult(out, d, status) {
+  showResult(out, d, status);
+  const box = out.firstChild;
+  if (!box) return;
+  if (d && d.evidence) box.append(el('div',{class:'rule-id'},'evidence'), el('pre',{}, pretty(d.evidence)));
+  if (d && typeof d.hidden_chars === 'number') box.append(el('div',{class:'rule-id'},'hidden characters in the arguments: '+d.hidden_chars));
+}
+
+async function runRaw(out) {
+  const server = (RAW.server || '').trim(), tool = (RAW.tool || '').trim();
+  const problem = msg => out.replaceChildren(el('div',{class:'result'}, badge('block'),
+    el('div',{class:'verdict-why'}, msg), el('div',{class:'rule-id'}, 'nothing was sent')));
+  if (!server || !tool) return problem('Server and tool are both required.');
+  let args;
+  try { args = (RAW.args || '').trim() === '' ? {} : JSON.parse(RAW.args); }
+  catch (e) { return problem('That is not valid JSON: '+e.message); }
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+    return problem('Arguments must be a JSON object, like {"path": "/company/public/handbook.md"}.');
+  }
+  const r = await api('/api/call', {server: server, tool: tool, arguments: args});
+  showRawResult(out, r.data, r.status);
+  pollPending(); refreshTree().then(()=>{});
+}
+
 async function runCall(out, a, values) {
   const args = {}; a.fields.forEach(f => args[f] = values[f] ?? '');
   const r = await api('/api/call', {server:a.server, tool:a.tool, arguments:args});
@@ -222,7 +250,25 @@ async function renderTry() {
   const hint = el('p',{class:'muted'}, 'Ready as '+me.name+'. Press Run and the verdict appears below. Or take one of the three buttons above: one click, one verdict.');
   const card = el('div',{class:'card'}, el('h2',{},'Act as the agent'), hint, el('label',{},'Action'), sel, inputs, run, out);
   const tcard = el('div',{class:'card'}, el('h2',{},'The company store (admin view, nobody here can see all of this)'), files);
-  $('#left').replaceChildren(strip, el('div',{class:'row'}, card, tcard));
+  // Type your own call: the picker proves the policy works, this lets a judge try to break it.
+  const rawOut = el('div',{id:'rawout'});
+  const rawServer = el('input',{placeholder:'docs', value:RAW.server, oninput:e=>{RAW.server=e.target.value;}});
+  const rawTool = el('input',{placeholder:'read_file', value:RAW.tool, oninput:e=>{RAW.tool=e.target.value;}});
+  const rawArgs = el('textarea',{placeholder:'{"path": "/company/public/handbook.md"}', oninput:e=>{RAW.args=e.target.value;}});
+  rawArgs.value = RAW.args;
+  rawArgs.style.minHeight = '92px';
+  const rawRun = el('button',{class:'go', onclick:()=>runRaw(rawOut)}, 'Run as '+me.name);
+  const rawCard = el('div',{class:'card full'},
+    el('h2',{},'Type your own call'),
+    el('p',{class:'muted'}, 'The picker above covers the common calls. This box sends whatever you type, as '+me.name+', through the same chokepoint the agent goes through: the server, the tool and the arguments are passed straight to POST /api/call. Try a path you should not reach, a tool that does not exist, or an argument the policy hides.'),
+    el('div',{class:'row'},
+      el('div',{}, el('label',{},'server'), rawServer),
+      el('div',{}, el('label',{},'tool'), rawTool)),
+    el('label',{},'arguments (a JSON object)'),
+    rawArgs,
+    rawRun,
+    rawOut);
+  $('#left').replaceChildren(strip, el('div',{class:'row'}, card, tcard), rawCard);
 }
 function showResult(box, d, status) {
   const k = d.decision || (status>=400?'block':'allow');
