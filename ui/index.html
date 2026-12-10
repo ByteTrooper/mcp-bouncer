@@ -87,6 +87,8 @@
   .cat { font-weight:700; margin:14px 0 2px; font-size:13px; } .score { font-size:22px; font-weight:700; }
   .step { padding:6px 0; border-bottom:1px dashed var(--line); } .step code { font-size:12px; }
 
+  .scrollx { overflow-x:auto; max-width:100%; -webkit-overflow-scrolling:touch; }
+  .scrollx table { min-width:520px; }
   .linkrow { padding:8px 0; border-bottom:1px dashed var(--line); } .linkrow:last-child { border-bottom:0; }
   .linklabel { font-weight:650; font-size:13.5px; }
   .linkrow a { font-size:13px; word-break:break-all; }
@@ -315,7 +317,7 @@ async function renderMatrix() {
   const t = el('table',{}, el('tr',{}, el('th',{},'Action'), r.personas.map(p=>el('th',{class:'c'}, p.name.split(' ')[0]+' ('+p.role+')'))),
     r.rows.map(row => el('tr',{}, el('td',{},row.action), r.personas.map(p => { const v=row.cells[p.id];
       return el('td',{class:'c'}, el('span',{class:'pill '+v}, {allow:'allowed',approve:'needs approval',block:'blocked'}[v])); }))));
-  $('#left').replaceChildren(el('div',{class:'card'}, el('h2',{},'Computed from the live policy, not typed in'), t,
+  $('#left').replaceChildren(el('div',{class:'card'}, el('h2',{},'Computed from the live policy, not typed in'), el('div',{class:'scrollx'}, t),
     el('p',{class:'muted'},'Scope examples: a VP\'s "own team" is their team folder only. Legal-hold files cannot be changed by anyone. Every delete or move waits for a human. Mail can only go to @acme.test.')));
 }
 
@@ -360,7 +362,7 @@ async function renderAudit() {
     rows.slice().reverse().map(e => el('tr',{}, el('td',{},e.ts||''), el('td',{},(e.user||'')+' ('+(e.role||'')+')'), el('td',{},(e.server||'')+'.'+(e.tool||'')),
       el('td',{}, el('span',{class:'pill '+(e.verdict||'')}, e.verdict||'')), el('td',{},e.outcome||''), el('td',{},e.rule||''), el('td',{class:'muted'},(e.reason||'').slice(0,110)))));
   $('#left').replaceChildren(el('div',{class:'card'}, el('h2',{},'Every decision, newest first'),
-    el('p',{}, v.ok ? '✅ hash chain verified: '+v.lines+' lines, none edited or removed' : '❌ the log has been tampered with at line '+v.broken_at), t));
+    el('p',{}, v.ok ? '✅ hash chain verified: '+v.lines+' lines, none edited or removed' : '❌ the log has been tampered with at line '+v.broken_at), el('div',{class:'scrollx'}, t)));
 }
 
 // ---------- Watch the demo ----------
