@@ -6,7 +6,7 @@ from the page and watch the verdict. "Test only" means the code handles it and a
 test proves it, but the demo has no attacker to show. "Not covered" means the
 gateway does not stop it, and we say so rather than implying otherwise.
 
-Run the tests with `bash run.sh --test` (63 tests, and the whole lab of 68 attacks runs as one of them).
+Run the tests with `bash run.sh --test` (64 tests, and the whole lab of 68 attacks runs as one of them).
 "Lab" IDs are attacks in the Attack lab tab of `bash run.sh --ui`.
 
 Two things worth saying up front. This is one gateway in front of four local
@@ -273,10 +273,12 @@ every call without a valid token. On top of the per-person tokens there is a
 console key: `/api/bootstrap` hands out tokens only to a caller that already has
 it, and it is printed once at startup, never served to an unauthenticated
 request. Without that, one curl from any process on the machine would make
-itself the CEO.
+itself the CEO. Planting a file into the inbox is a console action too: it
+writes into the company store, so it needs the key as well.
 
 **Proof.** Lab HTTP-1 to HTTP-6, AUTH-7, AUTH-8 and AUTH-13 for the page and
-API; `test_bootstrap_needs_the_console_key`. The stdio gateway has no port.
+API; `test_bootstrap_needs_the_console_key`, `test_planting_a_file_needs_the_console_key`.
+The stdio gateway has no port.
 
 **Status.** Partial, stated plainly. The page is authenticated; the gateway's own
 stdio transport is not, because anyone who can spawn the process already has the
