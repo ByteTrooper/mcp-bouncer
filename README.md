@@ -38,7 +38,7 @@ asking.
 
 ```
 bash run.sh --ui          # then open the URL it prints, which carries the console key
-bash run.sh --test        # 64 tests, including the whole attack lab
+bash run.sh --test        # 65 tests, including the whole attack lab
 bash run.sh               # the original 100-second terminal demo (PIN data), see the appendix
 ```
 
@@ -380,7 +380,7 @@ declare it.
 | `servers.py`, `company_seed.py` | the upstream MCP servers (docs, hr, mail, and the PIN demo's three) and the starting data |
 | `policy_company.json`, `policy.json` | the company's role rules, and the terminal demo's rules |
 | `agent.py` | the terminal demo agent, deterministic, no model |
-| `test_company.py`, `test_bouncer.py` | 64 tests: roles, the whole attack lab, audit chain, tool pinning, budgets, the console key, self-approval, and the original suite |
+| `test_company.py`, `test_bouncer.py` | 65 tests: roles, the whole attack lab, audit chain, tool pinning, budgets, the console key, self-approval, and the original suite |
 | `examples/real_servers/` | upstream and policy files for the official filesystem, memory, fetch, git and time servers |
 | `payload_*` | injection payloads the scanner is tested against |
 | `pincodes.csv.gz` | the India Post directory the PIN demo reads |
