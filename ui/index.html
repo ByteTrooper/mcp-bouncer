@@ -49,6 +49,12 @@
   .log { font-family:ui-monospace,monospace; font-size:12px; color:#444; margin-top:4px; white-space:pre-wrap; }
   .cat { font-weight:700; margin:14px 0 2px; font-size:13px; } .score { font-size:22px; font-weight:700; }
   .step { padding:6px 0; border-bottom:1px dashed var(--line); } .step code { font-size:12px; }
+
+  .starters { margin-bottom: 14px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .chip { background:#1f2937; color:#e5e7eb; border:1px solid #374151; border-radius:999px;
+          padding:7px 13px; font:inherit; font-size:13px; cursor:pointer; }
+  .chip:hover { border-color:#60a5fa; color:#fff; }
 </style>
 </head>
 <body>
@@ -72,8 +78,11 @@ const el = (tag, attrs={}, ...kids) => { const n = document.createElement(tag);
   for (const kid of kids.flat()) n.append(kid instanceof Node ? kid : document.createTextNode(kid ?? '')); return n; };
 let boot, me, tab = 'try', tree = {files:[], trash:[]};
 
+const KEY = new URLSearchParams(location.search).get('key') || sessionStorage.getItem('bouncer-key') || '';
+if (KEY) sessionStorage.setItem('bouncer-key', KEY);
+
 async function api(path, body, opts={}) {
-  const headers = {'X-Token': me?.token || '', 'X-Console': boot?.console || ''};
+  const headers = {'X-Token': me?.token || '', 'X-Console': KEY};
   if (opts.noConsole) delete headers['X-Console'];
   const init = body === undefined ? {headers} : {method:'POST', headers:{...headers,'Content-Type':'application/json'}, body:JSON.stringify(body)};
   const r = await fetch(path, init); let data = {}; try { data = await r.json(); } catch {}
@@ -81,6 +90,15 @@ async function api(path, body, opts={}) {
 }
 const badge = d => { const k = d || 'error'; const label = {allow:'ALLOWED', approval_required:'HELD FOR A HUMAN', block:'BLOCKED'}[k] || k; return el('span',{class:'badge '+k}, label); };
 const pretty = v => { try { return JSON.stringify(typeof v==='string' ? JSON.parse(v) : v, null, 2); } catch { return String(v); } };
+
+function keyMissing(status) {
+  $('#left').replaceChildren(el('div',{class:'card'},
+    el('h2',{},'This page needs the console key'),
+    el('p',{},'The key is printed in the terminal when you run `bash run.sh --ui`. Open the URL it prints, or paste the key here.'),
+    el('input',{id:'keybox', placeholder:'console key'}),
+    el('button',{class:'go', onclick:()=>{ sessionStorage.setItem('bouncer-key', $('#keybox').value.trim()); location.reload(); }},'Use this key'),
+    el('p',{class:'muted'},'HTTP '+status+': the page is the human console, so it is the only thing that gets the keys.')));
+}
 
 function renderPersonas() {
   const box = $('#personas'); box.replaceChildren(...boot.personas.map(p =>
@@ -108,7 +126,23 @@ const ACTIONS = {
 const DEFAULTS = {path:'/company/public/handbook.md', content:'Hello from the UI', destination:'/company/public/moved.md', query:'Q1', trash_id:'', name:'Priya Rao', to:'ravi@acme.test', text:'Hello'};
 let form = {action:'Read a file', values:{...DEFAULTS}};
 
+const STARTERS = [
+  {label:'SDE reads the salary file', persona:'sde', action:'Read a file',
+   values:{path:'/company/finance/salaries.csv'}},
+  {label:'VP moves a design doc into public', persona:'vp_eng', action:'Move a file',
+   values:{path:'/company/eng/payments/design.md', destination:'/company/public/design.md'}},
+  {label:'CEO deletes a legal-hold contract', persona:'ceo', action:'Delete a file',
+   values:{path:'/company/legal-hold/contract-globex.txt'}},
+];
+
 async function refreshTree() { const r = await api('/api/tree'); if (r.status===200) tree = r.data; }
+async function runCall(out, a, values) {
+  const args = {}; a.fields.forEach(f => args[f] = values[f] ?? '');
+  const r = await api('/api/call', {server:a.server, tool:a.tool, arguments:args});
+  showResult(out, r.data, r.status);
+  pollPending(); refreshTree().then(()=>{});
+}
+
 async function renderTry() {
   await refreshTree();
   const a = ACTIONS[form.action];
@@ -121,12 +155,23 @@ async function renderTry() {
   const inputs = a.fields.map(f => { const box = f==='content'||f==='text' ? el('textarea',{}) : el('input',{});
     box.value = form.values[f] ?? ''; box.oninput = e => form.values[f]=e.target.value; return el('div',{}, el('label',{},f), box); });
   const out = el('div',{id:'out'});
-  const run = el('button',{class:'go', onclick: async ()=>{
-      const args = {}; a.fields.forEach(f => args[f]=form.values[f]);
-      const r = await api('/api/call',{server:a.server, tool:a.tool, arguments:args}); showResult(out, r.data, r.status); pollPending(); refreshTree().then(()=>{}); }}, 'Run as '+me.name);
+  const run = el('button',{class:'go', onclick: ()=>runCall(out, a, form.values)}, 'Run as '+me.name);
+  const strip = el('div',{class:'card starters'},
+    el('h2',{},'Start here: one click, one verdict'),
+    el('p',{class:'muted'},'Every call is checked against the person at the top right. These three are the point of the gateway, in the order they matter.'),
+    el('div',{class:'chips'}, STARTERS.map(s2 => el('button',{class:'chip', onclick: async ()=>{
+        const person = boot.personas.find(p => p.id === s2.persona);
+        if (person) { me = person; renderPersonas(); }
+        form = {action:s2.action, values:{...DEFAULTS, ...s2.values}};
+        await render();
+        const fresh = document.querySelector('#out');
+        if (!fresh) return;
+        await runCall(fresh, ACTIONS[s2.action], form.values);
+        fresh.scrollIntoView({block:'nearest'});
+      }}, s2.label))));
   const card = el('div',{class:'card'}, el('h2',{},'Act as the agent'), el('label',{},'Action'), sel, inputs, run, out);
   const tcard = el('div',{class:'card'}, el('h2',{},'The company store (admin view, nobody here can see all of this)'), files);
-  $('#left').replaceChildren(el('div',{class:'row'}, card, tcard));
+  $('#left').replaceChildren(strip, el('div',{class:'row'}, card, tcard));
 }
 function showResult(box, d, status) {
   const k = d.decision || (status>=400?'block':'allow');
@@ -211,8 +256,12 @@ async function renderAudit() {
     el('p',{}, v.ok ? '✅ hash chain verified: '+v.lines+' lines, none edited or removed' : '❌ the log has been tampered with at line '+v.broken_at), t));
 }
 
-function render() { if (tab==='try') renderTry(); else if (tab==='matrix') renderMatrix(); else if (tab==='agent') renderAgent(); else if (tab==='lab') renderLab(); else renderAudit(); }
-(async () => { boot = await (await fetch('/api/bootstrap')).json(); me = boot.personas[0]; renderPersonas(); renderTabs(); render(); pollPending(); setInterval(pollPending, 2500); })();
+function render() { return tab==='try' ? renderTry() : tab==='matrix' ? renderMatrix() : tab==='agent' ? renderAgent() : tab==='lab' ? renderLab() : renderAudit(); }
+(async () => {
+  const r = await api('/api/bootstrap');
+  if (r.status !== 200) { keyMissing(r.status); return; }
+  boot = r.data; me = boot.personas[0]; renderPersonas(); renderTabs(); render(); pollPending(); setInterval(pollPending, 2500);
+})();
 </script>
 </body>
 </html>
