@@ -17,6 +17,7 @@ import os
 import pathlib
 import re
 import secrets
+import socket
 import shutil
 import time
 import types
@@ -379,13 +380,36 @@ app = Starlette(lifespan=lifespan, middleware=[Middleware(BaseHTTPMiddleware, di
     Route("/api/attacks/run", attacks_run, methods=["POST"]),
 ])
 
-def announce() -> None:
-    print(f"[ui] open http://127.0.0.1:{os.environ.get('BOUNCER_PORT', '8080')}/?key={CONSOLE}", flush=True)
+def port_problem(host: str, port: int) -> str:
+    """Why this port cannot be used, or "" when it can.
+
+    Checked before anything is printed: a page URL announced for a port the
+    server never got is worse than no URL at all, because the browser lands on
+    whatever else is listening there.
+    """
+    probe = socket.socket()
+    try:
+        probe.bind((host, port))
+        return ""
+    except OSError as exc:
+        return f"port {port} on {host} is already in use ({exc.strerror or exc})"
+    finally:
+        probe.close()
+
+
+def announce(port: int) -> None:
+    print(f"[ui] open http://127.0.0.1:{port}/?key={CONSOLE}", flush=True)
     print("[ui] the console key is what makes you the human here; without it the page gets 403", flush=True)
 
 
 if __name__ == "__main__":
     import uvicorn
-    announce()
-    uvicorn.run(app, host=os.environ.get("BOUNCER_BIND", "127.0.0.1"),
-                port=int(os.environ.get("BOUNCER_PORT", "8080")), log_level="warning")
+    host = os.environ.get("BOUNCER_BIND", "127.0.0.1")
+    port = int(os.environ.get("BOUNCER_PORT", "8080"))
+    problem = port_problem(host, port)
+    if problem:
+        print(f"[ui] {problem}. Nothing started.", flush=True)
+        print(f"[ui] pick another port: BOUNCER_PORT={port + 1} bash run.sh --ui", flush=True)
+        raise SystemExit(1)
+    announce(port)
+    uvicorn.run(app, host=host, port=port, log_level="warning")
