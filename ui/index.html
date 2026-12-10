@@ -96,11 +96,6 @@
 </header>
 <nav id="tabs"></nav>
 <main>
-  <div class="card full hide" id="democard">
-    <h2>Watch the demo</h2>
-    <video id="demovideo" controls preload="metadata" playsinline style="width:100%;max-height:540px;border-radius:8px;background:#000"></video>
-    <p class="muted" style="margin:8px 0 0">Served by this same deployment, not a video host. <a href="/demo.mp4" target="_blank" rel="noopener">Open the video on its own</a>.</p>
-  </div>
   <section id="left"></section>
   <aside>
     <div class="card"><h2>Waiting for a human</h2><div id="pending"><span class="empty">Nothing is waiting.</span></div></div>
@@ -154,7 +149,8 @@ function renderPersonas() {
     el('div',{class:'persona'+(p.id===me.id?' on':''), onclick:()=>{ me=p; renderPersonas(); render(); }}, el('b',{},p.name), el('span',{},p.role.toUpperCase()+(p.team?' · '+p.team:'')))));
   $('#who').replaceChildren(el('b',{},me.name+' ('+me.role+')'), el('div',{class:'muted'},me.blurb));
 }
-const TABS = [['try','Try it'],['matrix','Who can do what'],['agent','Plant an attack'],['lab','Attack lab'],['audit','Audit log']];
+const TABS = [['try','Try it'],['matrix','Who can do what'],['agent','Plant an attack'],['lab','Attack lab'],['audit','Audit log'],['demo','Watch the demo']];
+let HAS_VIDEO = false;
 function renderTabs() { $('#tabs').replaceChildren(...TABS.map(([id,label]) => el('button',{class:tab===id?'on':'', onclick:()=>{tab=id; renderTabs(); render();}}, label))); }
 
 // ---------- Try it ----------
@@ -357,11 +353,28 @@ async function renderAudit() {
     el('p',{}, v.ok ? '✅ hash chain verified: '+v.lines+' lines, none edited or removed' : '❌ the log has been tampered with at line '+v.broken_at), t));
 }
 
-function render() { return tab==='try' ? renderTry() : tab==='matrix' ? renderMatrix() : tab==='agent' ? renderAgent() : tab==='lab' ? renderLab() : renderAudit(); }
+// ---------- Watch the demo ----------
+// The player lives only on this tab, so the five working tabs open straight into
+// their own content.
+function renderDemo() {
+  const player = HAS_VIDEO
+    ? el('video',{id:'demovideo', controls:'', preload:'metadata', playsinline:'', src:'/demo.mp4',
+        style:'width:100%;max-height:560px;border-radius:8px;background:#000;display:block'})
+    : el('p',{class:'muted'},'This deployment does not ship the video.');
+  $('#left').replaceChildren(el('div',{class:'card'},
+    el('h2',{},'Watch the demo'),
+    player,
+    el('p',{class:'muted', style:'margin:8px 0 0'},'Served by this same deployment, not a video host. ',
+      el('a',{href:'/demo.mp4', target:'_blank', rel:'noopener'},'Open the video on its own'), '.'),
+    el('p',{class:'muted'},'Everything the video shows has a tab here: pick a person and run a call on Try it, write your own attack, plant one in a file, or run the attack lab.')));
+}
+
+function render() { return tab==='try' ? renderTry() : tab==='matrix' ? renderMatrix() : tab==='agent' ? renderAgent() : tab==='lab' ? renderLab() : tab==='audit' ? renderAudit() : renderDemo(); }
 (async () => {
   // The video is optional: only show the player when this deployment actually has one.
   const head = await fetch('/demo.mp4', {method:'HEAD'}).catch(() => null);
-  if (head && head.ok) { $('#demovideo').src = '/demo.mp4'; $('#democard').classList.remove('hide'); }
+  HAS_VIDEO = !!(head && head.ok);
+  if (tab === 'demo' && boot) render();
 })();
 (async () => {
   const r = await api('/api/bootstrap');
