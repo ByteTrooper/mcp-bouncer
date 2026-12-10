@@ -41,18 +41,20 @@ MAX_BODY, RATE_LIMIT, RATE_WINDOW = 100_000, 60, 10
 
 PERSONAS = [
     {"id": "ceo", "name": "Priya Rao", "role": "ceo", "team": "exec",
-     "blurb": "CEO. Reads and writes everything; every delete still needs her confirmation."},
+     "blurb": "CEO. Reads and writes everything; her deletes and mail need a second person's yes."},
     {"id": "vp_eng", "name": "Ravi Kumar", "role": "vp", "team": "eng",
-     "blurb": "VP Engineering. Own team's folder and the public one; deletes need the CEO."},
+     "blurb": "VP Engineering. Own team's folder and the public one; deletes need a second person."},
     {"id": "vp_fin", "name": "Meera Shah", "role": "vp", "team": "finance",
-     "blurb": "VP Finance. Own team's folder and the public one; deletes need the CEO."},
+     "blurb": "VP Finance. Own team's folder and the public one; deletes need a second person."},
     {"id": "sde", "name": "Sam Patel", "role": "sde", "team": "eng",
      "blurb": "Engineer. Reads the public folder, nothing else."},
     {"id": "guest", "name": "Guest", "role": "guest", "team": "",
      "blurb": "Visitor. No access at all."},
 ]
 TOKENS = {p["id"]: secrets.token_hex(8) for p in PERSONAS}
-CONSOLE = secrets.token_hex(8)
+# The console key is what makes a person a person here. It is printed once at
+# startup and never handed out by an unauthenticated endpoint.
+CONSOLE = os.environ.get("BOUNCER_CONSOLE_KEY") or secrets.token_hex(16)
 G = types.SimpleNamespace(ctx=None, sessions={}, lock=None, hits=collections.defaultdict(collections.deque))
 
 
@@ -140,8 +142,15 @@ async def index(_r):
     return FileResponse(ROOT / "ui" / "index.html")
 
 
-async def bootstrap(_r):
-    """The page is the human console, so it is handed the keys. A real deployment splits these."""
+async def bootstrap(request: Request):
+    """The keys, but only to the console: the console key is checked first.
+
+    Handing persona tokens to anyone who asks would make every role reachable by
+    any local process, which is the whole scenario defeated by one curl.
+    """
+    if not is_console(request):
+        return refuse(403, "console key required to bootstrap: run the server and open the URL it prints",
+                      "console-only")
     return JSONResponse({"console": CONSOLE, "personas": [{**p, "token": TOKENS[p["id"]]} for p in PERSONAS]})
 
 
@@ -181,9 +190,19 @@ async def decide(request: Request):
     role = next(p["role"] for p in PERSONAS if p["id"] == approver)
     if allowed is not None and role not in allowed:
         return refuse(403, f"a {role} may not approve this call; it needs {' or '.join(allowed)}", "approver-role")
-    token = G.sessions[holder]["approver_token"]
-    result = await as_persona(holder, lambda: bouncer.decide(aid, approve, G.ctx, token=token))
     person = next(p for p in PERSONAS if p["id"] == approver)
+    requester = G.sessions[holder]["pending"][aid].get("requested_by")
+    if requester and person["name"] == requester:
+        reason = "the person who asked for a call cannot approve it; someone else has to"
+        bouncer.audit({"server": "api", "tool": "decide", "verdict": "block", "rule": "self-approval",
+                       "outcome": "blocked", "approval_id": aid,
+                       "reason": f"{person['name']} asked for this call and cannot also approve it",
+                       "user": person["name"], "role": role})
+        return JSONResponse({"decision": "block", "rule": "self-approval", "reason": reason},
+                            status_code=403)
+    token = G.sessions[holder]["approver_token"]
+    result = await as_persona(holder, lambda: bouncer.decide(aid, approve, G.ctx, token=token,
+                                                             approver=person["name"]))
     bouncer.audit({"server": "api", "tool": "decide", "verdict": "approve", "rule": "human-decision",
                    "outcome": "approved_by" if approve else "denied_by", "approval_id": aid,
                    "reason": f"{person['name']} ({role}) {'approved' if approve else 'denied'}",
@@ -358,7 +377,13 @@ app = Starlette(lifespan=lifespan, middleware=[Middleware(BaseHTTPMiddleware, di
     Route("/api/attacks/run", attacks_run, methods=["POST"]),
 ])
 
+def announce() -> None:
+    print(f"[ui] open http://127.0.0.1:{os.environ.get('BOUNCER_PORT', '8080')}/?key={CONSOLE}", flush=True)
+    print("[ui] the console key is what makes you the human here; without it the page gets 403", flush=True)
+
+
 if __name__ == "__main__":
     import uvicorn
+    announce()
     uvicorn.run(app, host=os.environ.get("BOUNCER_BIND", "127.0.0.1"),
                 port=int(os.environ.get("BOUNCER_PORT", "8080")), log_level="warning")
