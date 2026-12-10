@@ -37,7 +37,13 @@ from starlette.routing import Route              # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent
 DOCS = pathlib.Path(os.environ.get("BOUNCER_DOCS_DIR", ROOT / "company_data"))
 os.environ["BOUNCER_DOCS_DIR"] = str(DOCS)
-ALLOWED_HOSTS = {"127.0.0.1", "localhost", *filter(None, os.environ.get("BOUNCER_HOSTS", "").split(","))}
+# A hosted copy runs behind the host's own proxy, so it answers to that hostname
+# too. BOUNCER_HOSTS is a comma-separated list; SPACE_HOST is what a Hugging Face
+# Space injects. Local runs keep the loopback-only default.
+SPACE_HOST = os.environ.get("SPACE_HOST", "").strip().lower()
+ALLOWED_HOSTS = {"127.0.0.1", "localhost",
+                 *filter(None, [h.strip().lower() for h in os.environ.get("BOUNCER_HOSTS", "").split(",")]),
+                 *filter(None, [SPACE_HOST])}
 MAX_BODY, RATE_LIMIT, RATE_WINDOW = 100_000, 60, 10
 
 PERSONAS = [
@@ -141,6 +147,16 @@ async def edge(request: Request, call_next):
 # ---------------------------------------------------------------------------
 async def index(_r):
     return FileResponse(ROOT / "ui" / "index.html")
+
+
+DEMO_VIDEO = ROOT / "demo.mp4"
+
+
+async def demo(_r):
+    """The demo video, served by the same deployment as the console."""
+    if not DEMO_VIDEO.exists():
+        return JSONResponse({"error": "no demo video on this deployment"}, status_code=404)
+    return FileResponse(DEMO_VIDEO, media_type="video/mp4")
 
 
 async def bootstrap(request: Request):
@@ -371,7 +387,7 @@ async def attacks_run(request: Request):
 
 
 app = Starlette(lifespan=lifespan, middleware=[Middleware(BaseHTTPMiddleware, dispatch=edge)], routes=[
-    Route("/", index), Route("/api/bootstrap", bootstrap), Route("/api/call", call, methods=["POST"]),
+    Route("/", index), Route("/demo.mp4", demo), Route("/api/bootstrap", bootstrap), Route("/api/call", call, methods=["POST"]),
     Route("/api/pending", pending), Route("/api/decide", decide, methods=["POST"]),
     Route("/api/reset", reset_taint, methods=["POST"]), Route("/api/audit", audit_log),
     Route("/api/tree", tree), Route("/api/plant", plant, methods=["POST"]),

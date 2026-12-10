@@ -66,6 +66,11 @@
 </header>
 <nav id="tabs"></nav>
 <main>
+  <div class="card full hide" id="democard">
+    <h2>Watch the demo</h2>
+    <video id="demovideo" controls preload="metadata" playsinline style="width:100%;max-height:540px;border-radius:8px;background:#000"></video>
+    <p class="muted" style="margin:8px 0 0">Served by this same deployment, not a video host. <a href="/demo.mp4" target="_blank" rel="noopener">Open the video on its own</a>.</p>
+  </div>
   <section id="left"></section>
   <aside>
     <div class="card"><h2>Waiting for a human</h2><div id="pending"><span class="empty">Nothing is waiting.</span></div></div>
@@ -264,6 +269,11 @@ async function renderAudit() {
 }
 
 function render() { return tab==='try' ? renderTry() : tab==='matrix' ? renderMatrix() : tab==='agent' ? renderAgent() : tab==='lab' ? renderLab() : renderAudit(); }
+(async () => {
+  // The video is optional: only show the player when this deployment actually has one.
+  const head = await fetch('/demo.mp4', {method:'HEAD'}).catch(() => null);
+  if (head && head.ok) { $('#demovideo').src = '/demo.mp4'; $('#democard').classList.remove('hide'); }
+})();
 (async () => {
   const r = await api('/api/bootstrap');
   if (r.status !== 200) { keyMissing(r.status); return; }
