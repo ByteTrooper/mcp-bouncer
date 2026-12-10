@@ -215,6 +215,22 @@ def test_explain_call_predicts_the_rule_the_call_actually_gets():
     assert rows[3][2] == "bad-arguments"          # the undeclared argument, predicted correctly
 
 
+def test_a_busy_port_is_refused_before_any_url_is_printed():
+    """A judge whose 8080 is taken must not be sent to another program's page."""
+    import socket
+
+    taken = socket.socket()
+    taken.bind(("127.0.0.1", 0))
+    taken.listen(1)
+    port = taken.getsockname()[1]
+    try:
+        problem = api.port_problem("127.0.0.1", port)
+        assert problem and str(port) in problem, problem
+    finally:
+        taken.close()
+    assert api.port_problem("127.0.0.1", port) == ""      # and free again once released
+
+
 def test_planting_a_file_needs_the_console_key(client):
     """Planting writes into the company store, so it is a console action like the rest."""
     c = client
