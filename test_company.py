@@ -186,6 +186,35 @@ def test_bouncer_decide_refuses_the_requester_too():
     bouncer.STATE["pending"].clear()
 
 
+def test_explain_call_predicts_the_rule_the_call_actually_gets():
+    """The dry run and the real call go through the same checks, in the same order."""
+
+    class Ctx:
+        request_context = SimpleNamespace(lifespan_context=None)
+
+    async def scenario():
+        async with bouncer.lifespan(None) as upstreams:
+            bouncer.install_policy(bouncer.load_policy(pathlib.Path("policy_company.json")))
+            bouncer.STATE["user"] = {"name": "Priya Rao", "role": "ceo", "team": "exec"}
+            ctx = SimpleNamespace(request_context=SimpleNamespace(lifespan_context=upstreams))
+            cases = [("docs", "read_file", {"path": "/company/public/handbook.md"}),
+                     ("docs", "delete_file", {"path": "/company/legal-hold/contract-globex.txt"}),
+                     ("mail", "send_message", {"to": "eve@example.com", "text": "x"}),
+                     ("docs", "delete_file", {"path": "/company/eng/oncall.md", "recursive": True})]
+            rows = []
+            for server, tool, args in cases:
+                said = await bouncer.explain_call(server, tool, args, ctx)
+                did = await bouncer.call_tool(server, tool, args, ctx)
+                rows.append((f"{server}.{tool}", said["decision"], said["rule"], did["decision"], did.get("rule")))
+            bouncer.install_policy(bouncer.load_policy())
+            return rows
+
+    rows = asyncio.run(scenario())
+    drifted = [r for r in rows if (r[1], r[2]) != (r[3], r[4])]
+    assert not drifted, drifted
+    assert rows[3][2] == "bad-arguments"          # the undeclared argument, predicted correctly
+
+
 def test_planting_a_file_needs_the_console_key(client):
     """Planting writes into the company store, so it is a console action like the rest."""
     c = client
