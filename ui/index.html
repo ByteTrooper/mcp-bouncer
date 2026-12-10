@@ -98,6 +98,24 @@
   .chip { background:#1f2937; color:#e5e7eb; border:1px solid #374151; border-radius:999px;
           padding:7px 13px; font:inherit; font-size:13px; cursor:pointer; }
   .chip:hover { border-color:#60a5fa; color:#fff; }
+
+  /* The picture on "What this is": hand-authored SVG, no library, same palette in both themes.
+     Below 980px it scrolls inside its own card instead of shrinking into nothing. */
+  .diagram svg { display:block; width:100%; max-width:1200px; min-width:980px; height:auto; margin:0 auto; color:var(--mute); }
+  .diagram text { font-family:inherit; font-size:11.5px; fill:var(--mute); }
+  .diagram .dt { font-size:13.5px; font-weight:650; fill:var(--ink); }
+  .diagram .dt2 { font-size:12.5px; font-weight:650; fill:var(--ink); }
+  .diagram .dn { font-size:11.5px; fill:var(--mute); }
+  .diagram .bx { fill:var(--result-bg); stroke:var(--line); stroke-width:1.2; }
+  .diagram .gw { fill:var(--result-bg); stroke:var(--acc); stroke-width:1.4; }
+  .diagram .in { fill:var(--card); stroke:var(--line); stroke-width:1; }
+  .diagram .w { fill:none; stroke:var(--mute); stroke-width:1.3; }
+  .diagram .dash { fill:none; stroke:var(--mute); stroke-width:1.2; stroke-dasharray:4 4; }
+  .diagram .po { fill:var(--okbg); stroke:var(--ok); stroke-width:1.1; }
+  .diagram .ph { fill:var(--holdbg); stroke:var(--hold); stroke-width:1.1; }
+  .diagram .pb { fill:var(--badbg); stroke:var(--bad); stroke-width:1.1; }
+  .diagram .pt { font-size:11.5px; font-weight:700; }
+  .diagram .to { fill:var(--ok); } .diagram .th { fill:var(--hold); } .diagram .tb { fill:var(--bad); }
   @media (max-width:700px){
     main { padding:14px 12px; }
     header { padding:10px 12px; gap:10px; }
@@ -106,6 +124,9 @@
     .row { grid-template-columns:1fr; }
     nav { padding:0 12px; }
   }
+  /* The diagram scrolls below 980px, so say so rather than letting it look cut off. */
+  .diagram .dhint { display:none; margin:6px 0 0; font-size:12.5px; color:var(--mute); }
+  @media (max-width:1000px){ .diagram .dhint { display:block; } }
 </style>
 <script>try{if(localStorage.getItem('bouncer-theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}</script>
 </head>
@@ -393,6 +414,96 @@ function renderDemo() {
 // ---------- What this is ----------
 // The page a judge should read first: the story and the work, in prose, with no
 // controls and nothing to click.
+// ---------- What this is ----------
+// The picture is hand-written SVG: no library, no image, no network. It has to
+// render offline and read the same in both themes, so every colour is a var().
+const DIAGRAM_SVG = `<svg viewBox="0 0 1000 620" role="img" aria-labelledby="dgtitle">
+<title id="dgtitle">How a call moves: the person, the agent, the gateway with its policy check and session mark, the three MCP servers behind it, the audit log, and the approval loop back out to a named human.</title>
+<defs><marker id="dah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+
+<path class="w" d="M110 78 L110 110" marker-end="url(#dah)"/>
+<path class="w" d="M110 180 L110 224" marker-end="url(#dah)"/>
+<path class="w" d="M108 446 L108 490" marker-end="url(#dah)"/>
+<path class="w" d="M260 446 L260 490" marker-end="url(#dah)"/>
+<path class="w" d="M412 446 L412 490" marker-end="url(#dah)"/>
+<path class="w" d="M482 262 L700 262 L700 102" marker-end="url(#dah)"/>
+<path class="w" d="M820 102 L820 282 L484 282" marker-end="url(#dah)"/>
+<path class="w" d="M482 380 L514 380" marker-end="url(#dah)"/>
+<path class="dash" d="M426 48 L460 48"/><path class="dash" d="M480 48 L516 48"/>
+
+<rect class="bx" x="40" y="14" width="380" height="62" rx="8"/>
+<rect class="bx" x="40" y="116" width="380" height="62" rx="8"/>
+<rect class="gw" x="40" y="230" width="440" height="214" rx="10"/>
+<rect class="in" x="56" y="286" width="194" height="94" rx="7"/>
+<rect class="in" x="262" y="286" width="202" height="94" rx="7"/>
+<rect class="bx" x="520" y="14" width="440" height="84" rx="8"/>
+<rect class="bx" x="520" y="296" width="440" height="148" rx="8"/>
+<rect class="bx" x="40" y="496" width="136" height="74" rx="8"/>
+<rect class="bx" x="192" y="496" width="136" height="74" rx="8"/>
+<rect class="bx" x="344" y="496" width="136" height="74" rx="8"/>
+<rect class="po" x="56" y="402" width="134" height="24" rx="12"/>
+<rect class="ph" x="198" y="402" width="134" height="24" rx="12"/>
+<rect class="pb" x="340" y="402" width="124" height="24" rx="12"/>
+<circle cx="470" cy="48" r="10" fill="var(--badbg)" stroke="var(--bad)" stroke-width="1.1"/>
+<text x="470" y="52.5" text-anchor="middle" class="pt tb">&#8800;</text>
+
+<text x="56" y="40" class="dt">The person</text>
+<text x="56" y="60" class="dn">Priya Rao, CEO in this demo. The agent acts for her.</text>
+<text x="56" y="142" class="dt">The agent</text>
+<text x="56" y="162" class="dn">An MCP client. It asks; it never decides, and holds no keys.</text>
+<text x="122" y="100" class="dn">asks for something</text>
+<text x="122" y="208" class="dn">one call: server, tool, arguments</text>
+
+<text x="56" y="256" class="dt">The gateway<tspan class="dn" dx="9">one chokepoint every call passes through</tspan></text>
+<text x="56" y="274" class="dn">Nothing reaches a server until this has answered, in its own words.</text>
+<text x="68" y="308" class="dt2">1. Policy check</text>
+<text x="68" y="326" class="dn">Which rule covers this role,</text>
+<text x="68" y="342" class="dn">this path, these arguments?</text>
+<text x="68" y="358" class="dn">If none does, it is a no.</text>
+<text x="274" y="308" class="dt2">2. Session mark</text>
+<text x="274" y="326" class="dn">Outside content leaves a</text>
+<text x="274" y="342" class="dn">mark that stays for the session.</text>
+<text x="274" y="358" class="dn">After it, allowed becomes held,</text>
+<text x="274" y="374" class="dn">held becomes blocked.</text>
+<text x="56" y="394" class="dn">One of three answers, each with its rule id and the reason:</text>
+<text x="123" y="418" text-anchor="middle" class="pt to">allowed</text>
+<text x="265" y="418" text-anchor="middle" class="pt th">held for a human</text>
+<text x="402" y="418" text-anchor="middle" class="pt tb">blocked</text>
+
+<text x="52" y="520" class="dt2">docs</text>
+<text x="52" y="540" class="dn">company files</text>
+<text x="204" y="520" class="dt2">hr</text>
+<text x="204" y="540" class="dn">the staff directory,</text>
+<text x="204" y="556" class="dn">salaries in it</text>
+<text x="356" y="520" class="dt2">mail</text>
+<text x="356" y="540" class="dn">outbound mail</text>
+<text x="40" y="594" class="dn">Only the gateway talks to these. The agent never holds their keys.</text>
+
+<text x="536" y="40" class="dt">A named human, not the asker</text>
+<text x="536" y="60" class="dn">The console shows the call, the rule and the reason.</text>
+<text x="536" y="78" class="dn">Yes or no needs the human key, which the agent never has.</text>
+<text x="470" y="72" text-anchor="middle" class="dn">the asker</text>
+<text x="470" y="86" text-anchor="middle" class="dn">cannot approve</text>
+<text x="560" y="254" class="dn">held for a human</text>
+<text x="560" y="276" class="dn">yes or no</text>
+
+<text x="536" y="322" class="dt">Audit log</text>
+<text x="536" y="342" class="dn">One line per decision, written before it runs:</text>
+<text x="536" y="358" class="dn">the time, who asked, the call, the verdict, the rule</text>
+<text x="536" y="374" class="dn">id, and the reason in the gateway's own words.</text>
+<text x="536" y="398" class="dt2">Hash chain</text>
+<text x="536" y="418" class="dn">Each line is chained to the one before it, so an</text>
+<text x="536" y="434" class="dn">edited or removed line stops verifying.</text>
+</svg>`;
+function diagramCard() {
+  const box = el('div',{class:'scrollx'});
+  box.innerHTML = DIAGRAM_SVG;
+  return el('div',{class:'diagram', style:'margin:16px 0 4px'}, box,
+    el('p',{class:'muted', style:'margin:8px 0 0;font-size:12.5px'},
+       'How one call moves. Every tab here is the same picture, running.'),
+    el('p',{class:'dhint'}, 'The picture is wider than this screen: scroll it sideways to see all of it.'));
+}
+
 function renderWhat() {
   const part = (title, ...paras) => el('div',{},
     el('div',{class:'cat'},title),
@@ -401,6 +512,7 @@ function renderWhat() {
     el('h2',{},'What this is'),
     el('p',{style:'font-size:16.5px;line-height:1.5;margin:0 0 14px'},
       'A gateway that decides, call by call, what an AI agent is allowed to do on behalf of the specific person asking.'),
+    diagramCard(),
     el('p',{class:'muted', style:'margin:0 0 4px'},
       'I built it for the MCP bouncer hackathon. Here is the whole thing in plain words, before you touch any of it. The other tabs are the same story, but live: you pick a person, make a call, and read the answer.'),
     part('The setup',
