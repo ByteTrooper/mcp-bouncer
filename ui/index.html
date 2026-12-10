@@ -34,7 +34,9 @@
   .badge { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:700; letter-spacing:.3px; }
   .allow { background:var(--okbg); color:var(--ok); } .approval_required, .approve { background:var(--holdbg); color:var(--hold); } .block { background:var(--badbg); color:var(--bad); }
   .result { margin-top:12px; border:1px solid var(--line); border-radius:8px; padding:11px 13px; background:#fcfcfa; }
-  .result .why { margin:6px 0; } pre { margin:6px 0 0; padding:8px 10px; background:#f1f0ea; border-radius:6px; overflow:auto; max-height:230px; font-size:12px; white-space:pre-wrap; word-break:break-word; }
+  .result .why { margin:6px 0; }
+  .result .verdict-why { margin:7px 0 3px; font-size:14px; }
+  .result .rule-id { font-size:12px; color:var(--mute); font-family:ui-monospace,monospace; } pre { margin:6px 0 0; padding:8px 10px; background:#f1f0ea; border-radius:6px; overflow:auto; max-height:230px; font-size:12px; white-space:pre-wrap; word-break:break-word; }
   .tree div { padding:3px 6px; border-radius:5px; cursor:pointer; font-family:ui-monospace,Menlo,monospace; font-size:12.5px; }
   .tree div:hover { background:#efeee8; } .tree .dir { color:var(--mute); margin-top:6px; cursor:default; font-weight:600; }
   table { border-collapse:collapse; width:100%; } th, td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:top; }
@@ -124,6 +126,7 @@ const ACTIONS = {
   'Email someone':    {server:'mail', tool:'send_message', fields:['to','text']},
 };
 const DEFAULTS = {path:'/company/public/handbook.md', content:'Hello from the UI', destination:'/company/public/moved.md', query:'Q1', trash_id:'', name:'Priya Rao', to:'ravi@acme.test', text:'Hello'};
+// Opens on a real, harmless read so the card never reads as a blank form.
 let form = {action:'Read a file', values:{...DEFAULTS}};
 
 const STARTERS = [
@@ -169,15 +172,19 @@ async function renderTry() {
         await runCall(fresh, ACTIONS[s2.action], form.values);
         fresh.scrollIntoView({block:'nearest'});
       }}, s2.label))));
-  const card = el('div',{class:'card'}, el('h2',{},'Act as the agent'), el('label',{},'Action'), sel, inputs, run, out);
+  const hint = el('p',{class:'muted'}, 'Ready as '+me.name+'. Press Run and the verdict appears below. Or take one of the three buttons above: one click, one verdict.');
+  const card = el('div',{class:'card'}, el('h2',{},'Act as the agent'), hint, el('label',{},'Action'), sel, inputs, run, out);
   const tcard = el('div',{class:'card'}, el('h2',{},'The company store (admin view, nobody here can see all of this)'), files);
   $('#left').replaceChildren(strip, el('div',{class:'row'}, card, tcard));
 }
 function showResult(box, d, status) {
   const k = d.decision || (status>=400?'block':'allow');
-  const parts = [badge(k), ' ', el('span',{class:'muted'}, d.rule ? 'rule: '+d.rule : (status>=400?'HTTP '+status:''))];
-  const n = el('div',{class:'result'}, parts);
-  if (d.reason) n.append(el('div',{class:'why'}, d.reason));
+  const n = el('div',{class:'result'}, [badge(k)]);
+  // The sentence first, because that is what a reader needs; the rule id is the
+  // footnote for whoever wants to look it up in the policy.
+  if (d.reason) n.append(el('div',{class:'verdict-why'}, d.reason));
+  const tag = d.rule ? 'rule: '+d.rule : (status>=400?'HTTP '+status:'');
+  if (tag) n.append(el('div',{class:'rule-id'}, tag));
   if (d.tainted) n.append(el('div',{class:'why'}, '⚠ session tainted'+(d.flags?': '+d.flags.join(', '):'')+'. Risky actions are now stricter.'));
   if (d.review?.flagged) n.append(el('div',{class:'why'}, 'A human sees: "'+d.review.description_visible?.slice(0,100)+'" but the call actually says: "'+(d.review.description_hidden||d.review.arguments_hidden)+'"'));
   if (d.result) n.append(el('pre',{}, pretty(d.result)));
