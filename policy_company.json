@@ -142,7 +142,8 @@
     ]
    },
    "approvers": [
-    "ceo"
+    "ceo",
+    "vp"
    ]
   },
   {
@@ -162,7 +163,8 @@
     ]
    },
    "approvers": [
-    "ceo"
+    "ceo",
+    "vp"
    ]
   },
   {
@@ -182,7 +184,8 @@
     ]
    },
    "approvers": [
-    "ceo"
+    "ceo",
+    "vp"
    ]
   },
   {
@@ -202,7 +205,8 @@
     ]
    },
    "approvers": [
-    "ceo"
+    "ceo",
+    "vp"
    ]
   },
   {
@@ -229,7 +233,8 @@
     "ceo"
    ],
    "approvers": [
-    "ceo"
+    "ceo",
+    "vp"
    ]
   },
   {
@@ -370,9 +375,26 @@
   }
  ],
  "budgets": {
-  "note": "generous in the company scenario",
-  "default": 99,
-  "per_tool": {}
+  "note": "one yes buys one call; past the budget a human decides again",
+  "default": 3,
+  "per_tool": {
+   "docs.read_file": 6,
+   "docs.list_dir": 6,
+   "docs.stat_file": 4,
+   "docs.search_files": 4,
+   "docs.create_file": 2,
+   "docs.update_file": 2,
+   "docs.delete_file": 1,
+   "docs.move_file": 1,
+   "docs.restore_file": 1,
+   "docs.list_trash": 4,
+   "hr.list_employees": 4,
+   "hr.get_employee": 2,
+   "mail.draft_message": 3,
+   "mail.send_message": 1,
+   "mail.send_draft": 1,
+   "mail.list_outbox": 3
+  }
  },
  "taint": {
   "flag_patterns": [
