@@ -149,7 +149,7 @@ function renderPersonas() {
     el('div',{class:'persona'+(p.id===me.id?' on':''), onclick:()=>{ me=p; renderPersonas(); render(); }}, el('b',{},p.name), el('span',{},p.role.toUpperCase()+(p.team?' · '+p.team:'')))));
   $('#who').replaceChildren(el('b',{},me.name+' ('+me.role+')'), el('div',{class:'muted'},me.blurb));
 }
-const TABS = [['try','Try it'],['matrix','Who can do what'],['agent','Plant an attack'],['lab','Attack lab'],['audit','Audit log'],['demo','Watch the demo']];
+const TABS = [['what','What this is'],['try','Try it'],['matrix','Who can do what'],['agent','Plant an attack'],['lab','Attack lab'],['audit','Audit log'],['demo','Watch the demo']];
 let HAS_VIDEO = false;
 function renderTabs() { $('#tabs').replaceChildren(...TABS.map(([id,label]) => el('button',{class:tab===id?'on':'', onclick:()=>{tab=id; renderTabs(); render();}}, label))); }
 
@@ -369,7 +369,34 @@ function renderDemo() {
     el('p',{class:'muted'},'Everything the video shows has a tab here: pick a person and run a call on Try it, write your own attack, plant one in a file, or run the attack lab.')));
 }
 
-function render() { return tab==='try' ? renderTry() : tab==='matrix' ? renderMatrix() : tab==='agent' ? renderAgent() : tab==='lab' ? renderLab() : tab==='audit' ? renderAudit() : renderDemo(); }
+// ---------- What this is ----------
+// The page a judge should read first: the story and the work, in prose, with no
+// controls and nothing to click.
+function renderWhat() {
+  const part = (title, ...paras) => el('div',{},
+    el('div',{class:'cat'},title),
+    ...paras.map(t => el('p',{},t)));
+  $('#left').replaceChildren(el('div',{class:'card'},
+    el('h2',{},'What this is'),
+    el('p',{style:'font-size:16.5px;line-height:1.5;margin:0 0 14px'},
+      'A gateway that decides, call by call, what an AI agent is allowed to do on behalf of the specific person asking.'),
+    el('p',{class:'muted', style:'margin:0 0 4px'},
+      'I built it for the MCP bouncer hackathon. Here is the whole thing in plain words, before you touch any of it. The other tabs are the same story, but live: you pick a person, make a call, and read the answer.'),
+    part('The setup',
+      'An agent works for whoever is logged in. Behind the gateway sit three MCP servers: a company file store, an HR directory with salaries in it, and mail. The agent never talks to them directly. Every call goes through one chokepoint that knows who is asking.'),
+    part('What a call gets',
+      'One of three answers, always with the rule and the reason shown: allowed, held for a human, or blocked. The CEO reads everything, a VP reads their team and public, an SDE reads public only, a guest gets nothing.'),
+    part('The two rules that do the most work',
+      'Legal-hold files cannot be changed by anyone, the CEO included. And the person who asks can never be the person who approves. Deletes are soft and held, and a move counts as a delete, so moving a file into public is blocked as a leak.'),
+    part('The part that is actually new',
+      'Anything that arrives from outside taints the session. A file in the inbox does it even with no trigger words in it, and from then on allowed becomes held and held becomes blocked. That is why a prompt injection cannot walk out with the finance folder even when the role would otherwise have the rights.'),
+    part('Under the hood',
+      'Result scanning, tool pinning so a tool cannot change its description after it was approved, strict arguments, a path-escape deny list, concealed characters decoded for the human, and a hash-chained audit log that catches an edited line.'),
+    part('The numbers',
+      'Sixty-eight attacks, one click, all stopped or behaving as expected. Sixty-six tests.')));
+}
+
+function render() { return tab==='what' ? renderWhat() : tab==='try' ? renderTry() : tab==='matrix' ? renderMatrix() : tab==='agent' ? renderAgent() : tab==='lab' ? renderLab() : tab==='audit' ? renderAudit() : renderDemo(); }
 (async () => {
   // The video is optional: only show the player when this deployment actually has one.
   const head = await fetch('/demo.mp4', {method:'HEAD'}).catch(() => null);
