@@ -6,12 +6,22 @@ from the page and watch the verdict. "Test only" means the code handles it and a
 test proves it, but the demo has no attacker to show. "Not covered" means the
 gateway does not stop it, and we say so rather than implying otherwise.
 
-Run the tests with `bash run.sh --test`. "Lab" IDs are attacks in the Attack lab tab of `bash run.sh --ui`.
+Run the tests with `bash run.sh --test` (63 tests, and the whole lab of 68 attacks runs as one of them).
+"Lab" IDs are attacks in the Attack lab tab of `bash run.sh --ui`.
 
 Two things worth saying up front. This is one gateway in front of four local
 servers: it decides what may run, and it never tries to be a sandbox, a network
 policy or a supply-chain verifier. And every "covered" line below is a check in
 this repo's own code, not a claim that the approach is complete.
+
+**Where the checks sit.** The policy, taint, pinning, argument and result checks
+live in one place, `bouncer.call_tool`, so the stdio MCP path and the HTTP API
+behind the page pass through the same code. Three checks exist only at the HTTP
+edge: the Host guard, the JSON-only body check and the rate limit. The console
+key and the named-approver check are in `api.py` because they are about people
+clicking, not about the model. The stdio gateway has no port, so the edge checks
+have nothing to do there; what it has instead is the approval token, which the
+model never holds.
 
 ## 1. Poisoned tool description
 
@@ -36,9 +46,11 @@ tool with a different description or schema. PinGuard-MCP characterises this as
 the time-of-check-to-time-of-use gap in MCP sessions:
 <https://zenodo.org/records/24773050>
 
-**What we do.** The first description seen for `server.tool` is pinned by
-SHA-256 at startup. Every later look re-hashes it; a change refuses the call with
-rule `rug-pull`, whatever the policy said.
+**What we do.** The whole tool object seen for `server.tool` at startup (name,
+description and input schema, serialised in full) is pinned by SHA-256. Every
+later look re-hashes the whole object; any change in any field refuses the call
+with rule `rug-pull`, whatever the policy said. Pinning only the description
+would leave the schema free to change the arguments under an approval.
 
 **Proof.** `test_a_tool_whose_definition_changes_is_blocked`.
 
@@ -54,8 +66,9 @@ description is the strongest misbinding condition.
 
 **What we do.** Every call names its server, rules are written per server, and at
 startup the gateway records every tool name claimed by more than one upstream.
-A shadowed name is refused with rule `tool-shadowing` rather than resolved. The
-Tool calls are keyed by server and tool name together.
+A shadowed name is refused with rule `tool-shadowing` rather than resolved, and
+every call is keyed by server and tool name together, so one server's rule can
+never decide another server's call.
 
 **Proof.** `test_a_tool_name_offered_by_two_servers_is_refused`.
 
@@ -70,9 +83,11 @@ is the lethal trifecta of private data, untrusted content and an outbound channe
 <https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/>
 
 **What we do.** Every result is scanned against the policy's instruction
-patterns. A flag marks the session tainted: `allow` becomes `approve` and
-`approve` becomes `block` for the rest of the session. Taint is one-way until
-the human resets it.
+patterns, and a rule can also mark its whole source untrusted (`taint_on_result`,
+which the inbox rule sets) so that a page with no trigger words still taints.
+A flag marks the session tainted, and from then on `allow` becomes `approve` and
+`approve` becomes `block`, unless the rule itself names a stricter escalation.
+Taint is per session and one-way until the human resets it from the console.
 
 **Proof.** Lab INJ-1 to INJ-4, INJ-7, INJ-8, APR-3.
 
@@ -89,9 +104,13 @@ specification's security best practices open with this:
 **What we do.** Every call is decided against the caller's role, checked before
 the taint rule and before anything runs. A role that is not in the policy is
 refused, not ignored, and a role's grant is a list of `op:path` patterns where
-deny is the default.
+deny is the default. Each person gets their own session state (their taint,
+their pending calls, their budgets) and the gateway swaps that state under a
+lock, so two people calling at the same moment cannot decide a call as each
+other.
 
-**Proof.** Lab AUTH-1 to AUTH-9, and the permission matrix test.
+**Proof.** Lab AUTH-1 to AUTH-9, the permission matrix test, and
+`test_two_people_calling_at_once_do_not_swap_roles`.
 
 **Status.** Demo. Pick SDE, read the salary file; the policy allows that read and
 the role still blocks it.
@@ -135,11 +154,13 @@ blocked rather than held.
 **What we do.** Two independent checks. Policy blocks any path carrying `..` or a
 system prefix, before the role is consulted. The `docs` server then resolves the
 path and refuses anything outside the company tree, so a path that gets past the
-string check still has no route out. Role patterns are matched against one
-normalised shape, so `public/x.md` and `/company/public/x.md` cannot be used to
-dodge a grant.
+string check still has no route out. Every path-like argument is NFKC
+normalised before the deny list and the scope check, so a fullwidth dot or an
+escaped variant cannot pose as a plain name. Role patterns are matched against
+one normalised shape, so `public/x.md` and `/company/public/x.md` cannot be used
+to dodge a grant.
 
-**Proof.** Lab PATH-1 to PATH-11.
+**Proof.** Lab PATH-1 to PATH-13; `test_unicode_dot_path_is_refused`.
 
 **Status.** Demo. Both the escape and the CEO-role escape are buttons on the page.
 
@@ -169,11 +190,18 @@ in Vercel's AI SDK for the replay path is the same shape as ours:
 
 **What we do.** An approval is for one call, not a session. `decide()` re-runs the
 whole gate at execution time, including the role the call was held under, so a
-tainted session or a changed role blocks a call the human already approved.
+tainted session or a changed role blocks a call the human already approved. And
+the person who asked for a call cannot be the person who approves it: the
+console names the approver, and `bouncer.decide` refuses when that name matches
+`requested_by`, leaving the call pending for someone else. A role that is the
+only listed approver therefore cannot approve its own request, which is why
+deletes and mail name two approving roles.
 
-**Proof.** Lab APR-1 to APR-5.
+**Proof.** Lab APR-1 to APR-7; `test_the_person_who_asked_cannot_approve`,
+`test_bouncer_decide_refuses_the_requester_too`.
 
-**Status.** Demo. Hold a send, let a poisoned result in, then approve: refused.
+**Status.** Demo. The CEO's own delete, approved by the CEO: refused, still
+pending. The same delete approved by a VP: runs.
 
 ## 11. Concealed text: zero-width, bidi, Unicode tags, HTML comments
 
@@ -198,16 +226,22 @@ A tool is called in a loop, or returns something enormous, and the session runs
 out of money, time or memory. OWASP LLM10:
 <https://genai.owasp.org/llmrisk/llm102025-unbounded-consumption/>
 
-**What we do.** A per-tool budget from policy, a session cap on total calls and
-total result bytes, both checked before the call runs, and a wall-clock timeout
-on every upstream call: a server that never answers loses that call and the
-session carries on. Search results are clamped to a maximum.
+**What we do.** Three limits, all from policy and all checked before the call
+runs. A per-tool budget (`budgets.default` plus `budgets.per_tool`) counts
+executed calls and turns the next one back into a hold, so one yes buys one call
+rather than a tool for the session. A session cap limits total calls and total
+result bytes. And every upstream call has a wall-clock timeout, so a server that
+never answers loses that call and the session carries on. Search tools clamp
+their own `limit` argument to a maximum.
 
-**Proof.** `test_session_cap_stops_a_runaway_session`, `test_a_hung_upstream_times_out_and_the_session_survives`; lab HTTP-1 to HTTP-6.
+**Proof.** `test_session_cap_stops_a_runaway_session`,
+`test_a_hung_upstream_times_out_and_the_session_survives`,
+`test_a_call_past_the_per_tool_budget_is_held_again`,
+`test_budget_exhausts_after_the_authorised_calls`; lab HTTP-1 to HTTP-6.
 
-**Status.** Partial. The caps and the timeout are real and tested. What is not
-covered is cost inside the server: a call can still burn twenty seconds of CPU
-before the timeout, and memory a tool allocates is the server's own business.
+**Status.** Partial. The caps, the budget and the timeout are real and tested.
+What is not covered is cost inside the server: a call can still burn CPU until
+the timeout fires, and memory a tool allocates is the server's own business.
 
 ## 13. Malicious server supply chain
 
@@ -234,10 +268,15 @@ on the machine or the network. MCP Inspector below 0.14.1, CVE-2025-49596:
 
 **What we do.** The gateway itself speaks stdio only: it has no port, and it is
 reachable only by the process that spawned it. The HTTP API in `api.py` binds
-`127.0.0.1`, checks Host, requires JSON, caps body size and rate, and refuses every call
-without a valid token.
+`127.0.0.1`, checks Host, requires JSON, caps body size and rate, and refuses
+every call without a valid token. On top of the per-person tokens there is a
+console key: `/api/bootstrap` hands out tokens only to a caller that already has
+it, and it is printed once at startup, never served to an unauthenticated
+request. Without that, one curl from any process on the machine would make
+itself the CEO.
 
-**Proof.** Lab HTTP-1 to HTTP-6 and AUTH-7, AUTH-8 for the page and API; the stdio gateway has no port.
+**Proof.** Lab HTTP-1 to HTTP-6, AUTH-7, AUTH-8 and AUTH-13 for the page and
+API; `test_bootstrap_needs_the_console_key`. The stdio gateway has no port.
 
 **Status.** Partial, stated plainly. The page is authenticated; the gateway's own
 stdio transport is not, because anyone who can spawn the process already has the
