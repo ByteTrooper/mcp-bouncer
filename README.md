@@ -33,7 +33,7 @@ asking.
 
 ```
 bash run.sh --ui          # then open http://127.0.0.1:8080
-bash run.sh --test        # 53 tests, including every attack below
+bash run.sh --test        # 57 tests, including every attack below
 bash run.sh               # the original 100-second terminal demo (PIN data), see the appendix
 ```
 
@@ -47,7 +47,7 @@ The page has five tabs:
 2. **Who can do what.** The permission matrix, computed from the live policy.
 3. **Plant an attack.** Pretend to be an outsider: email the company a file with any instructions in it.
    Then let a gullible agent, which obeys every instruction it reads, open it as any role.
-4. **Attack lab.** Sixty-three attacks, one click to run all. Each starts from a freshly reset company.
+4. **Attack lab.** Sixty-five attacks, one click to run all. Each starts from a freshly reset company.
 5. **Audit log.** Every decision with who, what, rule and reason, in a hash chain.
 
 The API behind it is plain HTTP: `POST /api/call` with `{"server","tool","arguments"}` and an
@@ -131,6 +131,8 @@ work still goes through.
 | Edit or delete a line of the audit log | hash chain verification | `test_company.py` |
 | **The HTTP edge** | | |
 | Giant body, wrong Host, form POST from another site, bad JSON, flood | edge checks | HTTP-1 to 6 |
+
+The same list by attack class, with sources and what is not covered, is in [`ATTACKS.md`](ATTACKS.md). Public sources are in [`LINKS.md`](LINKS.md).
 
 ## Limits, stated plainly
 
@@ -358,11 +360,11 @@ declare it.
 |---|---|
 | `bouncer.py` | the gateway: roles, policy engine, chokepoint, approvals, taint, tool pinning, audit |
 | `api.py`, `ui/index.html` | the HTTP API and the judge-facing page for the company scenario |
-| `attacks.py` | the attack lab: 63 attacks run through the API |
+| `attacks.py` | the attack lab: 65 attacks run through the API |
 | `servers.py`, `company_seed.py` | the upstream MCP servers (docs, hr, mail, and the PIN demo's three) and the starting data |
 | `policy_company.json`, `policy.json` | the company's role rules, and the terminal demo's rules |
 | `agent.py` | the terminal demo agent, deterministic, no model |
-| `test_company.py`, `test_bouncer.py` | 53 tests: roles, the whole attack lab, audit chain, tool pinning, and the original suite |
+| `test_company.py`, `test_bouncer.py` | 57 tests: roles, the whole attack lab, audit chain, tool pinning, and the original suite |
 | `examples/real_servers/` | upstream and policy files for the official filesystem, memory, fetch, git and time servers |
 | `payload_*` | injection payloads the scanner is tested against |
 | `pincodes.csv.gz` | the India Post directory the PIN demo reads |

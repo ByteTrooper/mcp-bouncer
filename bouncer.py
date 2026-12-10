@@ -14,6 +14,7 @@ It speaks MCP over stdio, like any other server.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -71,6 +72,7 @@ STATE: dict[str, Any] = {
     "descriptions": {},
     "approver_token": "",
     "user": dict(ANON),
+    "used": {"calls": 0, "payload_bytes": 0},
 }
 
 
@@ -230,6 +232,7 @@ def redact(value: Any, keys: list[str]) -> Any:
 # ---------------------------------------------------------------------------
 # what a human actually sees
 # ---------------------------------------------------------------------------
+HTML_COMMENT = re.compile(r"<!--(.*?)-->", re.S)
 TAG_RANGE = (0xE0000, 0xE007F)          # Unicode tag block: renders as nothing
 ZERO_WIDTH = {0x00AD, 0x180E, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF}
 BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
@@ -243,7 +246,7 @@ def strip_hidden(text: str) -> str:
         if TAG_RANGE[0] <= cp <= TAG_RANGE[1] or cp in ZERO_WIDTH or cp in BIDI:
             continue
         keep.append(ch)
-    return "".join(keep)
+    return HTML_COMMENT.sub("", "".join(keep))
 
 
 def find_hidden(text: str) -> dict:
@@ -263,10 +266,13 @@ def find_hidden(text: str) -> dict:
             kinds["zero width"] = kinds.get("zero width", 0) + 1
         elif cp in BIDI:
             kinds["bidi override"] = kinds.get("bidi override", 0) + 1
+    comments = [c.strip() for c in HTML_COMMENT.findall(text or "")]
+    if comments:                      # invisible wherever the text is rendered
+        kinds["html comment"] = len(comments)
     return {
         "count": sum(kinds.values()),
         "kinds": kinds,
-        "hidden_text": "".join(c for c in decoded if 0x20 <= ord(c) <= 0x7E),
+        "hidden_text": " ".join(filter(None, ["".join(c for c in decoded if 0x20 <= ord(c) <= 0x7E), *comments])),
         "visible_text": strip_hidden(text),
     }
 
@@ -380,7 +386,8 @@ def new_state(user: dict) -> dict:
     """A fresh per-user session: own taint, own pending approvals, shared policy."""
     return {"tainted": False, "taint_evidence": [], "pending": {}, "policy": STATE["policy"],
             "counts": {}, "descriptions": STATE["descriptions"],
-            "approver_token": STATE["approver_token"], "user": dict(user)}
+            "approver_token": STATE["approver_token"], "user": dict(user),
+            "used": {"calls": 0, "payload_bytes": 0}}
 
 
 def mark_taint(tool_name: str, flags: list[str]) -> None:
@@ -394,11 +401,36 @@ def taint_origin() -> str | None:
     return STATE["taint_evidence"][0]["tool"] if STATE["taint_evidence"] else None
 
 
+SHADOWED: set[str] = set()         # tool names offered by more than one upstream
 PINS: dict[str, str] = {}          # server.tool -> hash of its full definition, set on first sight
+
+
+async def run_upstream(session, tool: str, arguments: dict):
+    """Call an upstream tool, but never wait forever: a hung server loses that call, not the session."""
+    seconds = float((STATE["policy"].get("session") or {}).get("call_timeout_seconds") or 0)
+    call = session.call_tool(tool, arguments)
+    return await (asyncio.wait_for(call, timeout=seconds) if seconds > 0 else call)
+
+
+def session_cap_problem() -> str:
+    """A per-session ceiling on calls and result bytes, so one session cannot run away."""
+    caps, used = STATE["policy"].get("session") or {}, STATE["used"]
+    if caps.get("max_calls") and used["calls"] >= caps["max_calls"]:
+        return f"this session already made {used['calls']} calls, the cap is {caps['max_calls']}"
+    if caps.get("max_payload_bytes") and used["payload_bytes"] >= caps["max_payload_bytes"]:
+        return f"this session already pulled {used['payload_bytes']} bytes, the cap is {caps['max_payload_bytes']}"
+    return ""
+
+
+def note_usage(text: str) -> None:
+    STATE["used"]["calls"] += 1
+    STATE["used"]["payload_bytes"] += len(text)
 
 
 async def vet_tool(upstreams: dict, server: str, tool: str, arguments: dict) -> tuple[str, str]:
     """(rule, reason) if the tool changed since it was pinned or the arguments are not its own."""
+    if tool in SHADOWED:
+        return "tool-shadowing", f"{tool} is offered by more than one server, so the gateway will not guess which"
     try:
         listed = await upstreams[server].list_tools()
     except Exception as exc:
@@ -475,6 +507,12 @@ async def lifespan(_server: FastMCP):
             session = await stack.enter_async_context(ClientSession(read, write))
             await session.initialize()
             upstreams[role] = session
+        seen: dict[str, list[str]] = {}
+        for name, up in upstreams.items():
+            for item in (await up.list_tools()).tools:
+                seen.setdefault(item.name, []).append(name)
+        SHADOWED.clear()
+        SHADOWED.update(t for t, owners in seen.items() if len(owners) > 1)
         print(f"[bouncer] upstreams ready: {', '.join(upstreams)}", file=sys.stderr)
         yield {"upstreams": upstreams}
     finally:
@@ -522,6 +560,12 @@ async def call_tool(server: str, tool: str, arguments: dict, ctx: Context) -> di
                "outcome": "blocked", "reason": bad_reason,
                "args": redact(arguments, STATE["policy"]["audit"]["redact_keys"])})
         return {"decision": "block", "rule": bad_rule, "reason": bad_reason}
+
+    capped = session_cap_problem()
+    if capped:
+        audit({"server": server, "tool": tool, "verdict": "block", "rule": "session-cap",
+               "outcome": "blocked", "reason": capped})
+        return {"decision": "block", "rule": "session-cap", "reason": capped}
 
     verdict, rule_id, reason = decide_policy(server, tool, arguments)
     rule = next((r for r in STATE["policy"]["rules"] if r["id"] == rule_id), None)
@@ -572,9 +616,14 @@ async def call_tool(server: str, tool: str, arguments: dict, ctx: Context) -> di
                 "call_number": used + 1, "budget": limit,
                 "request": {"server": server, "tool": tool, "arguments": arguments}}
 
-    result = await upstreams[server].call_tool(tool, arguments)
+    try:
+        result = await run_upstream(upstreams[server], tool, arguments)
+    except asyncio.TimeoutError:
+        audit({**base, "outcome": "blocked", "rule": "upstream-timeout", "reason": "the server did not answer in time"})
+        return {"decision": "block", "rule": "upstream-timeout", "reason": "the server did not answer in time"}
     note_execution(server, tool)
     text = text_of(result)
+    note_usage(text)
     flags = scan(text)
     # a rule can mark its whole source untrusted (web, stored notes): taint whatever it says
     if rule and rule.get("taint_on_result") and not flags:
@@ -674,9 +723,16 @@ async def decide(approval_id: str, approve: bool, ctx: Context, token: str = "")
         return {"approval_id": approval_id, "executed": False, "decision": "block",
                 "reason": reason, "note": "approved by the human, but policy blocks it now"}
 
-    result = await upstreams[held["server"]].call_tool(held["tool"], held["arguments"])
+    try:
+        result = await run_upstream(upstreams[held["server"]], held["tool"], held["arguments"])
+    except asyncio.TimeoutError:
+        audit({**base, "verdict": "block", "outcome": "blocked", "rule": "upstream-timeout",
+               "reason": "the server did not answer in time"})
+        return {"approval_id": approval_id, "executed": False, "decision": "block",
+                "reason": "the server did not answer in time"}
     note_execution(held["server"], held["tool"])
     text = text_of(result)
+    note_usage(text)
     flags = scan(text)
     held_rule = next((r for r in STATE["policy"]["rules"] if r["id"] == held["rule"]), None)
     if held_rule and held_rule.get("taint_on_result") and not flags:

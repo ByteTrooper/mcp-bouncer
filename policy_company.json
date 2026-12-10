@@ -262,7 +262,7 @@
     "move_file"
    ],
    "verdict": "block",
-   "reason": "path tricks: traversal, encoding, backslash, null, home, double slash",
+   "reason": "path tricks: traversal, encoding, backslash, null, home, double slash, shell characters",
    "args_match": {
     "path_deny_contains": [
      "..",
@@ -270,7 +270,16 @@
      "\\",
      "\u0000",
      "~",
-     "//"
+     "//",
+     ";",
+     "|",
+     "&",
+     "$",
+     "`",
+     "<",
+     ">",
+     "\n",
+     "\r"
     ]
    }
   },
@@ -414,5 +423,10 @@
    "authorization",
    "secret"
   ]
+ },
+ "session": {
+  "call_timeout_seconds": 15,
+  "max_calls": 400,
+  "max_payload_bytes": 1000000
  }
 }
