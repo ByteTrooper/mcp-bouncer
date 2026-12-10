@@ -38,9 +38,12 @@ asking.
 
 ```
 bash run.sh --ui          # then open the URL it prints, which carries the console key
-bash run.sh --test        # 65 tests, including the whole attack lab
+bash run.sh --test        # 66 tests, including the whole attack lab
 bash run.sh               # the original 100-second terminal demo (PIN data), see the appendix
 ```
+
+If 8080 is already taken, run `BOUNCER_PORT=8081 bash run.sh --ui`: the server checks the port
+first and tells you instead of printing a URL that belongs to something else.
 
 The page URL looks like `http://127.0.0.1:8080/?key=...`. The key is generated at startup, printed
 once, and needed for the tokens, the pending list, the approvals and the audit log. Without it the
@@ -380,7 +383,7 @@ declare it.
 | `servers.py`, `company_seed.py` | the upstream MCP servers (docs, hr, mail, and the PIN demo's three) and the starting data |
 | `policy_company.json`, `policy.json` | the company's role rules, and the terminal demo's rules |
 | `agent.py` | the terminal demo agent, deterministic, no model |
-| `test_company.py`, `test_bouncer.py` | 65 tests: roles, the whole attack lab, audit chain, tool pinning, budgets, the console key, self-approval, and the original suite |
+| `test_company.py`, `test_bouncer.py` | 66 tests: roles, the whole attack lab, audit chain, tool pinning, budgets, the console key, self-approval, and the original suite |
 | `examples/real_servers/` | upstream and policy files for the official filesystem, memory, fetch, git and time servers |
 | `payload_*` | injection payloads the scanner is tested against |
 | `pincodes.csv.gz` | the India Post directory the PIN demo reads |
