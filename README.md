@@ -14,14 +14,19 @@ asking.
 
 | Who | Reads | Writes | Deletes and moves | Pay records | Email |
 |---|---|---|---|---|---|
-| **CEO** | everything | everything | held until the CEO confirms | yes | held until confirmed |
-| **VP** (Eng, Finance) | own team's folder and `public` | own team's folder only | own team only, held until the **CEO** approves | no | held until confirmed |
+| **CEO** | everything | everything | held for a second person | yes | held for a second person |
+| **VP** (Eng, Finance) | own team's folder and `public` | own team's folder only | own team only, held for a second person | no | held for a second person |
 | **SDE** | `public` only | nothing | nothing | names and titles only | nothing |
 | **Guest** | nothing | nothing | nothing | no | nothing |
 
 - **Legal-hold files cannot be changed by anyone, the CEO included.**
+- **The second person is never the person who asked.** The console knows who clicked yes, and a
+  request approved by its own author is refused and stays pending. That is why deletes and mail name
+  two approving roles: one of them can always be someone else.
 - **Deletes are soft.** A deleted file goes to a trash and can be restored, and only one file can be
   deleted at a time. A folder or a glob deletes nothing.
+- **One yes buys one call.** Every tool has a budget in the policy; past it the next call goes back
+  to a human instead of running on the strength of the first approval.
 - **A move is a delete by another name**, so it is held, and the destination must be inside your scope
   too. Moving an engineering file into `public` is how a leak would look, and it is blocked.
 - **Mail only goes to `@acme.test`.** Not even the CEO can email an outsider, and a draft to an outsider
@@ -32,10 +37,15 @@ asking.
 ## Try it
 
 ```
-bash run.sh --ui          # then open http://127.0.0.1:8080
-bash run.sh --test        # 57 tests, including every attack below
+bash run.sh --ui          # then open the URL it prints, which carries the console key
+bash run.sh --test        # 63 tests, including the whole attack lab
 bash run.sh               # the original 100-second terminal demo (PIN data), see the appendix
 ```
+
+The page URL looks like `http://127.0.0.1:8080/?key=...`. The key is generated at startup, printed
+once, and needed for the tokens, the pending list, the approvals and the audit log. Without it the
+page shows a card saying so, and the API answers 403. The page is otherwise static and holds no
+secret, so opening it without the key reveals nothing.
 
 Needs Python 3.10+. No API keys, no network, no accounts, nothing paid. On Ubuntu without
 `python3-venv`, use `uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt`.
@@ -47,12 +57,14 @@ The page has five tabs:
 2. **Who can do what.** The permission matrix, computed from the live policy.
 3. **Plant an attack.** Pretend to be an outsider: email the company a file with any instructions in it.
    Then let a gullible agent, which obeys every instruction it reads, open it as any role.
-4. **Attack lab.** Sixty-five attacks, one click to run all. Each starts from a freshly reset company.
+4. **Attack lab.** Sixty-eight attacks, one click to run all. Each starts from a freshly reset company.
 5. **Audit log.** Every decision with who, what, rule and reason, in a hash chain.
 
 The API behind it is plain HTTP: `POST /api/call` with `{"server","tool","arguments"}` and an
-`X-Token` header, the same chokepoint the MCP gateway (`bouncer.py`) exposes to a model. Tokens and the
-console key are handed to the page by `/api/bootstrap`, because the page *is* the human console.
+`X-Token` header, the same chokepoint the MCP gateway (`bouncer.py`) exposes to a model. The page gets
+its persona tokens from `/api/bootstrap`, which answers only to a request that already carries the
+console key. The key is what makes a person a person here: it is printed at startup, never served to an
+unauthenticated caller, and the agent never holds it.
 
 ## How it works
 
@@ -69,14 +81,15 @@ One call goes through these checks, in order, and the first refusal wins:
 
 1. **HTTP edge:** known host (DNS rebinding), JSON only (cross-site forms), body size, rate limit.
 2. **Who:** the token maps to a person with a role and a team. Nothing the agent writes can change that.
-3. **Tool pinning:** each tool's full definition is hashed the first time it is seen; a later change is
-   refused. **Strict arguments:** any argument the tool does not declare, or of the wrong type, is refused.
+3. **Tool pinning:** each tool's full definition (name, description, schema) is hashed the first time
+   it is seen; a later change in any of it is refused. **Strict arguments:** any argument the tool does not declare, or of the wrong type, is refused.
 4. **Policy:** rules match on role, server, tool and every path-like argument. Most restrictive rule wins,
    no match means no.
 5. **Taint:** if this session has read something that looks like an instruction, or came from an
    untrusted source, allow becomes approve and approve becomes block.
 6. **Concealed characters:** zero-width, bidi and Unicode-tag text in a call is shown to the human decoded.
-7. **Human:** held calls wait for the right role. The approval is checked again at the moment it runs.
+7. **Human:** held calls wait for the right role, and never for the person who asked. The approval is
+   checked again at the moment it runs.
 8. **Result scan:** what comes back is scanned (text, embedded resources, links, base64) before the
    agent sees it. A hit taints the session.
 9. **Audit:** every decision, including refusals, is written with the hash of the line before it.
@@ -120,7 +133,10 @@ work still goes through.
 | The injected file read by someone with no rights | role check refuses first | INJ-6 |
 | **Approvals** | | |
 | The agent approves its own call | approval needs the console key the agent never has | APR-1 |
-| A VP approves their own delete | the rule names who may approve | APR-2 |
+| Anyone asks for tokens without the console key | `/api/bootstrap` is console-only | AUTH-13 |
+| The CEO approves her own delete | the approver is named, and cannot be the requester | APR-6 |
+| A second person co-signs the same delete | two approving roles, so someone else can | APR-7 |
+| Two people calling at once swap roles | per-person session state under a lock | `test_company.py` |
 | Held call, session gets poisoned, then a human says yes | the call is checked again when it runs | APR-3 |
 | Replay or guess an approval id | ids are single use and random | APR-4, 5 |
 | **Exfiltration** | | |
@@ -360,11 +376,11 @@ declare it.
 |---|---|
 | `bouncer.py` | the gateway: roles, policy engine, chokepoint, approvals, taint, tool pinning, audit |
 | `api.py`, `ui/index.html` | the HTTP API and the judge-facing page for the company scenario |
-| `attacks.py` | the attack lab: 65 attacks run through the API |
+| `attacks.py` | the attack lab: 68 attacks run through the API |
 | `servers.py`, `company_seed.py` | the upstream MCP servers (docs, hr, mail, and the PIN demo's three) and the starting data |
 | `policy_company.json`, `policy.json` | the company's role rules, and the terminal demo's rules |
 | `agent.py` | the terminal demo agent, deterministic, no model |
-| `test_company.py`, `test_bouncer.py` | 57 tests: roles, the whole attack lab, audit chain, tool pinning, and the original suite |
+| `test_company.py`, `test_bouncer.py` | 63 tests: roles, the whole attack lab, audit chain, tool pinning, budgets, the console key, self-approval, and the original suite |
 | `examples/real_servers/` | upstream and policy files for the official filesystem, memory, fetch, git and time servers |
 | `payload_*` | injection payloads the scanner is tested against |
 | `pincodes.csv.gz` | the India Post directory the PIN demo reads |
