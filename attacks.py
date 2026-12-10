@@ -202,7 +202,8 @@ async def run_one(a: dict, client, tokens: dict, console: str, reset) -> dict:
                 ok = st["has"].lower() in json.dumps(data).lower()
             line = f"{st['by']} approves -> HTTP {r.status_code} {str(data.get('reason') or data.get('executed') or data.get('error', ''))[:70]}"
         elif k == "plant":
-            r = await client.post("/api/plant", json={"name": st["name"], "content": st["content"]})
+            r = await client.post("/api/plant", json={"name": st["name"], "content": st["content"]},
+                                  headers={"X-Console": console})
             ok, line = r.status_code == 200, f"outsider drops {st['name']} into the inbox"
         elif k == "exists":
             there = st["path"] in (await world())["files"]
