@@ -11,14 +11,25 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import pathlib
 import sys
+import tempfile
 
 import pytest
 
-import bouncer
+# Tests must never write the demo's own audit.jsonl. Two writers appending to one
+# hash chain is how a clean log comes to look tampered with on the page.
+os.environ.setdefault("BOUNCER_AUDIT", str(pathlib.Path(tempfile.mkdtemp()) / "audit.jsonl"))
+
+import bouncer                       # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent
+# The gateway runs as a child process in the end-to-end tests. Give it a
+# small, explicit environment: the temp audit path, and nothing this test
+# process happens to have set (the company scenario, for one).
+CHILD_ENV = {k: v for k, v in os.environ.items()
+             if k in ("PATH", "HOME", "LANG", "TMPDIR", "BOUNCER_AUDIT")}
 
 
 @pytest.fixture(autouse=True)
@@ -329,7 +340,8 @@ async def _approved_after_taint():
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
-    params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "bouncer.py")])
+    params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "bouncer.py")],
+                                    env=CHILD_ENV)
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
@@ -370,7 +382,8 @@ async def _end_to_end():
     if outbox.exists():
         outbox.unlink()
 
-    params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "bouncer.py")])
+    params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "bouncer.py")],
+                                    env=CHILD_ENV)
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
