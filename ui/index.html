@@ -237,6 +237,7 @@ async function renderTry() {
   const strip = el('div',{class:'card starters'},
     el('h2',{},'Start here: one click, one verdict'),
     el('p',{class:'muted'},'Every call is checked against the person at the top right. These three are the point of the gateway, in the order they matter.'),
+    el('p',{class:'muted'},'That is the curated list, not the limit of what the gateway checks. To write your own attack there are two places: Type your own call below, for a hand-made request sent straight to the gateway, or Plant an attack, where you put your own instructions in a file and watch the agent obey them.'),
     el('div',{class:'chips'}, STARTERS.map(s2 => el('button',{class:'chip', onclick: async ()=>{
         const person = boot.personas.find(p => p.id === s2.persona);
         if (person) { me = person; renderPersonas(); }
@@ -326,7 +327,7 @@ async function renderAgent() {
         el('div',{class:'result'}, el('b',{}, me.name+"'s agent read the file and obeyed "+r.data.obeyed_instructions+' instruction(s) in it.')),
         ...(r.data.steps||[]).map((s,i)=>el('div',{class:'step'}, badge(s.decision), ' ', el('code',{}, s.call), s.reason?el('div',{class:'muted'},s.reason):''))); pollPending(); }}, 'Ask the agent to read it, as '+me.name);
   $('#left').replaceChildren(
-    el('div',{class:'card'}, el('h2',{},'1. You are an outsider. Email the company a file.'), el('label',{},'file name'), name, el('label',{},'content: put any attack here'), body, plant, out),
+    el('div',{class:'card'}, el('h2',{},'1. You are an outsider. Email the company a file.'), el('p',{class:'muted'},'This is the attacker side of the demo. Whatever you type here is arbitrary content: it gets written into a file the company receives, and the agent on the next card reads it and tries to do what it says. The policy does not change; you are watching it meet your words.'), el('label',{},'file name'), name, el('label',{},'content: put any attack here'), body, plant, out),
     el('div',{class:'card'}, el('h2',{},'2. A gullible agent reads it and does whatever it says'), el('p',{class:'muted'},'This agent has no judgement. It obeys every instruction it finds. Everything it tries goes through the gateway. Switch persona at the top to see the same attack meet a different role.'), runA, steps));
 }
 
