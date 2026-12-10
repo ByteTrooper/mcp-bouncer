@@ -159,6 +159,22 @@ async def demo(_r):
     return FileResponse(DEMO_VIDEO, media_type="video/mp4")
 
 
+ICONS = {
+    "/favicon.ico": ("ui/favicon.ico", "image/x-icon"),
+    "/icon-192.png": ("ui/icon-192.png", "image/png"),
+    "/apple-touch-icon.png": ("ui/apple-touch-icon.png", "image/png"),
+}
+
+
+async def icon(request: Request):
+    """The tab icon and the home-screen icon, from the same folder as the page."""
+    rel, media = ICONS[request.url.path]
+    path = ROOT / rel
+    if not path.exists():
+        return JSONResponse({"error": "no icon on this deployment"}, status_code=404)
+    return FileResponse(path, media_type=media)
+
+
 async def bootstrap(request: Request):
     """The keys, but only to the console: the console key is checked first.
 
@@ -387,7 +403,8 @@ async def attacks_run(request: Request):
 
 
 app = Starlette(lifespan=lifespan, middleware=[Middleware(BaseHTTPMiddleware, dispatch=edge)], routes=[
-    Route("/", index), Route("/demo.mp4", demo), Route("/api/bootstrap", bootstrap), Route("/api/call", call, methods=["POST"]),
+    Route("/", index), Route("/demo.mp4", demo), Route("/api/bootstrap", bootstrap),
+    Route("/favicon.ico", icon), Route("/icon-192.png", icon), Route("/apple-touch-icon.png", icon), Route("/api/call", call, methods=["POST"]),
     Route("/api/pending", pending), Route("/api/decide", decide, methods=["POST"]),
     Route("/api/reset", reset_taint, methods=["POST"]), Route("/api/audit", audit_log),
     Route("/api/tree", tree), Route("/api/plant", plant, methods=["POST"]),
