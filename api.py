@@ -245,6 +245,8 @@ async def tree(request: Request):
 
 async def plant(request: Request):
     """An outsider drops a file into the mail inbox. This is how a judge plants an attack."""
+    if not is_console(request):
+        return refuse(403, "console key required: planting is the console's job", "console-only")
     body = await read_json(request)
     name, content = str(body.get("name", "")), str(body.get("content", ""))
     if not re.fullmatch(r"[\w.-]{1,60}", name) or name.startswith(".") or len(content) > 5000:
