@@ -58,15 +58,23 @@ secret, so opening it without the key reveals nothing.
 Needs Python 3.10+. No API keys, no network, no accounts, nothing paid. On Ubuntu without
 `python3-venv`, use `uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt`.
 
-The page has five tabs:
+The page has eight tabs, in this order:
 
-1. **Try it.** Pick a person at the top, pick an action, run it. See ALLOWED, HELD FOR A HUMAN or BLOCKED
-   with the rule and the reason. Held calls appear on the right for a human to approve or deny.
-2. **Who can do what.** The permission matrix, computed from the live policy.
-3. **Plant an attack.** Pretend to be an outsider: email the company a file with any instructions in it.
+1. **What this is.** The story and the work in plain prose, before you touch anything.
+2. **Try it.** Pick a person at the top, pick an action, run it. See ALLOWED, HELD FOR A HUMAN or BLOCKED
+   with the rule and the reason. Held calls appear on the right for a human to approve or deny. Below the
+   picker, **Type your own call** sends a server, tool and JSON arguments of your own to the same
+   `POST /api/call`.
+3. **Who can do what.** The permission matrix, computed from the live policy.
+4. **Plant an attack.** Pretend to be an outsider: email the company a file with any instructions in it.
    Then let a gullible agent, which obeys every instruction it reads, open it as any role.
-4. **Attack lab.** Sixty-eight attacks, one click to run all. Each starts from a freshly reset company.
-5. **Audit log.** Every decision with who, what, rule and reason, in a hash chain.
+5. **Attack lab.** Sixty-eight attacks, one click to run all. Each starts from a freshly reset company.
+6. **Audit log.** Every decision with who, what, rule and reason, in a hash chain.
+7. **Watch the demo.** The 72-second demo video, served by this same deployment at `/demo.mp4`.
+8. **About me.** Who built it, with the portfolio, the other projects and the resume.
+
+The right-hand panel (held calls, and who you are acting as) only appears on Try it and Plant an attack,
+the two tabs where the person you pick changes the outcome.
 
 The API behind it is plain HTTP: `POST /api/call` with `{"server","tool","arguments"}` and an
 `X-Token` header, the same chokepoint the MCP gateway (`bouncer.py`) exposes to a model. The page gets
