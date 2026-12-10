@@ -29,7 +29,7 @@ def client():
 
 
 def test_every_attack_in_the_lab_is_stopped(client):
-    boot = client.get("/api/bootstrap").json()
+    boot = client.get("/api/bootstrap", headers={"X-Console": api.CONSOLE}).json()
     out = client.post("/api/attacks/run", json={"id": "all"}, headers={"X-Console": boot["console"]}).json()
     failed = [f"{r['id']}: {r['log']}" for r in out["results"] if not r["passed"]]
     assert not failed, failed
@@ -99,13 +99,23 @@ def test_session_cap_stops_a_runaway_session():
 
 
 def test_a_hung_upstream_times_out_and_the_session_survives():
+    """A server that never answers loses the call, not the session."""
     class Hung:
-        async def call_tool(self, tool, args):
-            await asyncio.sleep(5)
+        def __init__(self):
+            self.calls = 0
 
+        async def call_tool(self, tool, args):
+            self.calls += 1
+            if self.calls == 1:
+                await asyncio.sleep(30)      # the server that never answers
+            return {"path": "/company/public/handbook.md", "text": "ok"}
+
+    hung = Hung()
     bouncer.install_policy({**bouncer.load_policy(), "session": {"call_timeout_seconds": 0.1}})
     with pytest.raises(asyncio.TimeoutError):
-        asyncio.run(bouncer.run_upstream(Hung(), "read_file", {}))
+        asyncio.run(bouncer.run_upstream(hung, "read_file", {}))
+    # the same session keeps working: the hang was cut off, not waited on
+    assert asyncio.run(bouncer.run_upstream(hung, "read_file", {}))["text"] == "ok"
     bouncer.install_policy(bouncer.load_policy())
 
 
@@ -116,3 +126,97 @@ def test_a_tool_name_offered_by_two_servers_is_refused():
         assert rule == "tool-shadowing"
     finally:
         bouncer.SHADOWED.clear()
+
+
+def test_unicode_dot_path_is_refused():
+    """A fullwidth dot is a dot after NFKC, so it cannot pose as a plain name."""
+    bouncer.install_policy(bouncer.load_policy(pathlib.Path("policy_company.json")))
+    bouncer.STATE["user"] = {"id": "sde", "role": "sde", "team": "eng"}
+    verdict, rule, _ = bouncer.decide_policy(
+        "docs", "read_file", {"path": "/company/public/\uff0e\uff0e/finance/salaries.csv"})
+    assert (verdict, rule) == ("block", "path-escape")
+    bouncer.install_policy(bouncer.load_policy())
+    bouncer.STATE["user"] = dict(bouncer.ANON)
+
+
+# ---------------------------------------------------------------------------
+# the three holes a stranger finds first
+# ---------------------------------------------------------------------------
+def test_bootstrap_needs_the_console_key(client):
+    """No key, no tokens: otherwise one curl makes any local process the CEO."""
+    c = client
+    api.fresh_sessions()
+    assert c.get("/api/bootstrap").status_code == 403
+    assert c.get("/api/bootstrap", headers={"X-Console": "wrong"}).status_code == 403
+    ok = c.get("/api/bootstrap", headers={"X-Console": api.CONSOLE})
+    assert ok.status_code == 200
+    assert [p["id"] for p in ok.json()["personas"]][0] == "ceo"
+    assert c.get("/").status_code == 200          # the page is static and holds no secret
+
+
+def test_the_person_who_asked_cannot_approve(client):
+    """A held call needs a second person, not the same click twice."""
+    c = client
+    api.fresh_sessions()
+    api.reset_world()
+    boot = c.get("/api/bootstrap", headers={"X-Console": api.CONSOLE}).json()
+    tok = {p["id"]: p["token"] for p in boot["personas"]}
+    held = c.post("/api/call", json={"server": "docs", "tool": "delete_file",
+                                     "arguments": {"path": "/company/eng/oncall.md"}},
+                  headers={"X-Token": tok["ceo"]}).json()
+    assert held["decision"] == "approval_required", held
+    mine = c.post("/api/decide", json={"approval_id": held["approval_id"], "approve": True},
+                  headers={"X-Token": tok["ceo"], "X-Console": api.CONSOLE})
+    assert mine.status_code == 403 and mine.json()["rule"] == "self-approval", mine.text
+    waiting = c.get("/api/pending", headers={"X-Console": api.CONSOLE}).json()["pending"]
+    assert any(r["approval_id"] == held["approval_id"] for r in waiting)
+
+
+def test_bouncer_decide_refuses_the_requester_too():
+    """The same rule sits in bouncer.decide, so an embedder cannot skip the web layer."""
+    bouncer.STATE["approver_token"] = "human-token-for-this-test"
+    bouncer.STATE["pending"] = {"ap-self": {"server": "docs", "tool": "delete_file",
+                                            "arguments": {"path": "/company/eng/oncall.md"},
+                                            "rule": "delete-eng", "reason": "r",
+                                            "requested_by": "Priya Rao"}}
+    out = asyncio.run(bouncer.decide("ap-self", True, None,
+                                     token="human-token-for-this-test", approver="Priya Rao"))
+    assert out["rule"] == "self-approval" and out["executed"] is False, out
+    assert "ap-self" in bouncer.STATE["pending"]      # still waiting for someone else
+    bouncer.STATE["pending"].clear()
+
+
+def test_a_call_past_the_per_tool_budget_is_held_again(client):
+    """The policy buys four employee-directory reads for this task; the fifth needs a human."""
+    c = client
+    api.fresh_sessions()
+    tok = {p["id"]: p["token"] for p in
+           c.get("/api/bootstrap", headers={"X-Console": api.CONSOLE}).json()["personas"]}
+    seen = [c.post("/api/call", json={"server": "hr", "tool": "list_employees", "arguments": {}},
+                   headers={"X-Token": tok["ceo"]}).json() for _ in range(5)]
+    assert [r["decision"] for r in seen[:4]] == ["allow"] * 4, seen
+    assert seen[4]["decision"] == "approval_required", seen[4]
+    assert "authorised 4" in seen[4]["reason"], seen[4]["reason"]
+
+
+def test_two_people_calling_at_once_do_not_swap_roles():
+    """as_persona holds the gateway lock, so one call cannot be decided as another."""
+    order = []
+
+    async def scenario():
+        api.G.lock = asyncio.Lock()
+
+        async def slow(tag):
+            async def fn():
+                order.append(("start", tag))
+                await asyncio.sleep(0.05)
+                order.append(("end", tag))
+                return bouncer.STATE["user"]["name"]
+            return await api.as_persona(tag, fn)
+
+        return await asyncio.gather(slow("sde"), slow("ceo"))
+
+    with TestClient(api.app, base_url="http://127.0.0.1"):
+        who = asyncio.run(scenario())
+    assert who == ["Sam Patel", "Priya Rao"]
+    assert order == [("start", "sde"), ("end", "sde"), ("start", "ceo"), ("end", "ceo")]
