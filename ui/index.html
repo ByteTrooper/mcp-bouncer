@@ -51,6 +51,7 @@
   nav button.on { color:var(--ink); border-bottom-color:var(--acc); font-weight:600; }
   main { padding:18px 20px; display:grid; grid-template-columns:1fr 340px; gap:18px; max-width:1500px; margin:auto; }
   @media (max-width:1000px){ main{ grid-template-columns:1fr; } }
+  main.single { grid-template-columns:1fr; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
   .card h2 { font-size:13px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.6px; color:var(--mute); font-weight:650; }
   label { display:block; font-size:12px; color:var(--mute); margin:8px 0 3px; }
@@ -433,7 +434,17 @@ function renderAbout() {
   );
 }
 
-function render() { return tab==='about' ? renderAbout() : tab==='what' ? renderWhat() : tab==='try' ? renderTry() : tab==='matrix' ? renderMatrix() : tab==='agent' ? renderAgent() : tab==='lab' ? renderLab() : tab==='audit' ? renderAudit() : renderDemo(); }
+// Only the two tabs where the acting person changes the outcome and where a
+// call can end up waiting for a human need the sidebar: Try it and Plant an
+// attack. The rest are read-only or run as fixed roles, so the sidebar would be
+// a lie there.
+const ASIDE_TABS = ['try','agent'];
+function render() {
+  const aside = document.querySelector('aside');
+  const show = ASIDE_TABS.includes(tab);
+  aside.style.display = show ? '' : 'none';
+  document.querySelector('main').classList.toggle('single', !show);
+  return tab==='about' ? renderAbout() : tab==='what' ? renderWhat() : tab==='try' ? renderTry() : tab==='matrix' ? renderMatrix() : tab==='agent' ? renderAgent() : tab==='lab' ? renderLab() : tab==='audit' ? renderAudit() : renderDemo(); }
 (async () => {
   // The video is optional: only show the player when this deployment actually has one.
   const head = await fetch('/demo.mp4', {method:'HEAD'}).catch(() => null);
