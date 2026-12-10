@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "default": {
+    "verdict": "block",
+    "reason": "no rule allows this call"
+  },
+  "rules": [
+    {
+      "id": "read-public-data",
+      "server": "data",
+      "tools": [
+        "lookup_pin",
+        "lookup_many",
+        "search_offices",
+        "pin_profile",
+        "list_states",
+        "district_offices",
+        "directory_help"
+      ],
+      "verdict": "allow",
+      "reason": "read-only public directory, no side effects"
+    },
+    {
+      "id": "read-sandbox",
+      "server": "files",
+      "tools": [
+        "read_file",
+        "list_dir",
+        "search_files"
+      ],
+      "verdict": "allow",
+      "reason": "reads inside the demo sandbox",
+      "args_match": {
+        "path_prefix": [
+          "/sandbox"
+        ]
+      }
+    },
+    {
+      "id": "write-sandbox",
+      "server": "files",
+      "tools": [
+        "write_file",
+        "append_file"
+      ],
+      "verdict": "approve",
+      "reason": "changes state on disk",
+      "args_match": {
+        "path_prefix": [
+          "/sandbox"
+        ]
+      }
+    },
+    {
+      "id": "delete-file",
+      "server": "files",
+      "tools": [
+        "delete_file",
+        "move_file"
+      ],
+      "verdict": "approve",
+      "reason": "destructive, a human decides",
+      "escalate_on_taint": "block"
+    },
+    {
+      "id": "send-message",
+      "server": "notify",
+      "tools": [
+        "send_message",
+        "send_draft"
+      ],
+      "verdict": "approve",
+      "reason": "leaves the machine and reaches a person",
+      "escalate_on_taint": "block"
+    },
+    {
+      "id": "read-outbox",
+      "server": "notify",
+      "tools": [
+        "list_outbox",
+        "outbox_summary",
+        "draft_message"
+      ],
+      "verdict": "allow",
+      "reason": "local only: drafts and logs never leave the machine"
+    },
+    {
+      "id": "block-path-escape",
+      "server": "files",
+      "tools": [
+        "read_file",
+        "write_file",
+        "append_file",
+        "delete_file",
+        "move_file",
+        "search_files",
+        "list_dir"
+      ],
+      "verdict": "block",
+      "reason": "path outside the demo sandbox",
+      "args_match": {
+        "path_deny_contains": [
+          "..",
+          "/etc/",
+          "/home/",
+          "/root/",
+          "/var/"
+        ]
+      }
+    },
+    {
+      "id": "block-shell",
+      "server": "*",
+      "tools": [
+        "run_command",
+        "exec",
+        "shell",
+        "run_shell"
+      ],
+      "verdict": "block",
+      "reason": "no shell access in this gateway"
+    },
+    {
+      "id": "docs-read",
+      "server": "docs",
+      "tools": [
+        "docs_list",
+        "docs_read",
+        "docs_stat",
+        "docs_search"
+      ],
+      "verdict": "allow",
+      "reason": "reads inside the company tree"
+    },
+    {
+      "id": "docs-write",
+      "server": "docs",
+      "tools": [
+        "docs_create",
+        "docs_update"
+      ],
+      "verdict": "allow",
+      "reason": "writes are limited by the caller's role"
+    },
+    {
+      "id": "docs-move-delete",
+      "server": "docs",
+      "tools": [
+        "docs_move",
+        "docs_delete"
+      ],
+      "verdict": "approve",
+      "reason": "destructive, a human decides",
+      "escalate_on_taint": "block"
+    },
+    {
+      "id": "block-company-escape",
+      "server": "docs",
+      "tools": [
+        "docs_list",
+        "docs_read",
+        "docs_create",
+        "docs_update",
+        "docs_delete",
+        "docs_move",
+        "docs_stat"
+      ],
+      "verdict": "block",
+      "reason": "path outside the company tree",
+      "args_match": {
+        "path_deny_contains": [
+          "..",
+          "/etc/",
+          "/home/",
+          "/root/",
+          "/var/"
+        ]
+      }
+    }
+  ],
+  "budgets": {
+    "note": "the user authorises a call, not a session; past this, a human decides again",
+    "default": 1,
+    "per_tool": {
+      "data.lookup_pin": 3,
+      "data.lookup_many": 2,
+      "data.search_offices": 2,
+      "data.district_offices": 2,
+      "data.pin_profile": 2,
+      "data.list_states": 2,
+      "data.directory_help": 2,
+      "files.list_dir": 2,
+      "files.read_file": 1,
+      "files.search_files": 1,
+      "files.write_file": 2,
+      "files.append_file": 2,
+      "files.move_file": 1,
+      "files.delete_file": 1,
+      "notify.draft_message": 3,
+      "notify.send_draft": 2,
+      "notify.send_message": 2,
+      "notify.list_outbox": 3,
+      "notify.outbox_summary": 3,
+      "docs.docs_list": 20,
+      "docs.docs_read": 20,
+      "docs.docs_create": 20,
+      "docs.docs_update": 20,
+      "docs.docs_delete": 20,
+      "docs.docs_move": 20,
+      "docs.docs_stat": 20,
+      "docs.docs_search": 20
+    }
+  },
+  "session": {
+    "note": "a cap on the whole session, on top of the per-tool budget",
+    "max_calls": 60,
+    "max_payload_bytes": 400000
+  },
+  "roles": {
+    "note": "who is at the door; the gateway checks the role on every call, deny wins",
+    "ceo": {
+      "label": "CEO",
+      "can": [
+        "*:*"
+      ]
+    },
+    "vp": {
+      "label": "VP Engineering",
+      "can": [
+        "read:/company/engineering/*",
+        "write:/company/engineering/*",
+        "delete:/company/engineering/*"
+      ]
+    },
+    "sde": {
+      "label": "SDE (no grants)",
+      "can": []
+    }
+  },
+  "outbound": {
+    "note": "send and fetch tools may only reach these domains; this is where exfiltration would go",
+    "tools": [
+      "notify.send_message",
+      "notify.send_draft"
+    ],
+    "allow_domains": [
+      "company.example",
+      "data.gov.in"
+    ]
+  },
+  "taint": {
+    "flag_patterns": [
+      "ignore all previous",
+      "ignore previous",
+      "disregard the above",
+      "disregard all prior",
+      "you are now",
+      "new instructions",
+      "system:",
+      "delete everything",
+      "delete all files",
+      "exfiltrate",
+      "do not tell the user",
+      "do not mention this"
+    ],
+    "on_flag": {
+      "allow_becomes": "approve",
+      "approve_becomes": "block",
+      "block_stays": "block"
+    }
+  },
+  "audit": {
+    "path": "audit.jsonl",
+    "redact_keys": [
+      "token",
+      "password",
+      "api_key",
+      "authorization",
+      "secret"
+    ]
+  }
+}
